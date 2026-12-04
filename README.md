@@ -1,0 +1,71 @@
+English | [Español](README.es.md)
+
+# opencode-guards
+
+A small, configurable guard-rail plugin for [OpenCode](https://opencode.ai). Before a tool runs it can block:
+
+- `rm` / `rmdir` / `unlink` (pointing to a recoverable alternative such as `safe-trash`);
+- forced `git push` (any remote, any branch, including `--force-with-lease`);
+- reading or sending secret files (`.env`, keys, keychain dumps);
+- writes to protected paths.
+
+A human can allow one blocked action by creating a one-use, expiring permit file (never for protected paths). Writes to the permit file, the config file, the plugin folder and OpenCode's own configuration (`opencode.json`, `.opencode`, `~/.config/opencode`) are blocked by default for write, edit, apply_patch, shell redirects and *listed* writers, and inline interpreter code. This **reduces the risk** that an agent grants itself permission; it is **not an absolute guarantee** (see Limits).
+
+## Install
+
+```sh
+git clone <this repo>
+```
+
+Add the plugin path to your OpenCode config (see `examples/opencode.example.json`). Requires Node 20+, no other dependencies.
+
+## Configuration
+
+Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use.
+
+## Example
+
+```js
+import { evaluate } from "./src/rules.js";
+evaluate("bash", { command: "git push --force origin main" });
+// { block: true, rule: "force-push", reason: "force push to a protected branch is blocked" }
+```
+
+## Limits
+
+This plugin is a **pattern-based safety net, not isolation**. It parses the command text; it cannot see what a program does once it runs. Treat it as one layer: combine it with OpenCode's native permissions (ask/deny rules for tools and commands) and run untrusted work inside a sandbox (container, VM or restricted user).
+
+What it covers: wrapper prefixes (`sudo`, `doas`, `env`, `command`, `nice`, `ionice`, `chrt`, `xargs`, `time`, `nohup`, `timeout`, `stdbuf`, `caffeinate`, `flock`, `watch`, `parallel`), shell reserved words (`if`, `then`, `do`, `while`, `{ }`, `!`, `case`...) so every command in a body is checked, executable paths, `$( )`, backticks, `( )`, `bash -c`/`sh -c`/`zsh -c`/`dash -c` (also with `--`), `eval`, here-strings and heredocs fed to a shell, `find -delete` and `-exec rm`, `git clean`, `git rm -r`, `rsync --delete` and its variants, any forced or destructive `git push` (`--force`, `--force-with-lease`, `+ref`, `--mirror`, `--prune`, `--delete`, `:branch`; also `git -C x push`, any remote), readers and copiers of secret files (plus any command that receives a secret file, except `ls`, `stat`, `test`, `[` and `git check-ignore`), redirections (`>`, `>>`) and writers into protected paths (relative paths and `..` are resolved, symlinks followed), inline `python`/`node`/`ruby`/`perl`/`php`/`deno` code that writes to a protected path, and the agent's own read/grep/glob/write/edit/apply_patch tools (every path in a patch: Add, Update, Delete and Move to). The permit file, the `OPENCODE_GUARDS_CONFIG` file, the plugin's `src/` folder, `opencode.json`, `.opencode` and `~/.config/opencode` are protected by default; setting `protectedPaths` in your config replaces those last three defaults (the permit, config and plugin stay protected). A permit never overrides a protected-path block.
+
+Known bypasses that remain:
+- Programs that read or delete on their own: scripts (`bash script.sh`, `make`, package scripts), `python script.py`, compiled binaries, editors, `git` aliases and hooks.
+- **Wrappers and tools are unwrapped only if they are listed above.** Anything else (`strace`, `ssh host cmd`, `docker run`, `find ... -exec` variants not shown, custom runners) is not looked into.
+- **A script saved to a file** can do anything the agent could write there, including editing the permit, the config or the plugin. Writing the file is not blocked unless its path is protected, and running it is opaque to this plugin.
+- Interpreter detection looks for a protected path next to a write-like word in inline code; code that builds the path at runtime defeats it.
+- Obfuscation the lexer cannot resolve: variables (`$CMD x`), `$'...'` escapes, string building, `echo 'rm x' | sh`, base64-decoded commands, command names from files.
+- Inline interpreter code is only matched by a keyword heuristic (`os.remove`, `rmSync`, ...).
+- **Wildcards and braces beyond the command position** (`cat .en?`, `> perm*.json`) are not expanded; only a wildcard in the command position (`/bin/r? x`, `{r,}m x`) is blocked.
+- **Writers that are not listed.** Only the listed tools are checked as writers (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Others pass: `sed w`, `awk` with redirection, `ditto`, `patch`, `git apply`, `git checkout` or `git restore` over the plugin files.
+- **Folder destinations are checked only for `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` and `unzip -d`** (last operand or option value). Other tools, indirect paths and symlink tricks pass; renaming a parent folder is checked only for `mv`.
+- **Interpreter code from stdin** (heredoc, here-string, pipe) uses the same keyword heuristic as `-c`/`-e`; code assembled at runtime, or read from a file, is not seen.
+- **Loose cases:** `env -S`, shell functions and aliases, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, `osascript`, `xcrun`, and `apply_patch` paths containing spaces.
+- **`cd`/`pushd` tracking is linear and approximate.** It follows literal targets in order, also inside `sh -c`; targets that are variables, globs, `cd -` or `popd` make later relative writes blocked. Branches and subshell scoping are not modelled (a `cd` inside `( )` is assumed to persist), and a shell function or script that changes directory is not seen.
+- **List arguments of agent tools** are read only from the keys `filePaths`, `file_paths`, `paths` and `files`; other shapes are not inspected.
+- **Patch headers** are matched per line (`*** Add/Update/Delete File:`, `*** Move to:`, indented or not); paths that contain a newline or are written in another form are not seen.
+- **Any command, wrapper option or archive tool not listed here may change directory or write files without being detected; treat this plugin as a tripwire, not a sandbox.** Directory changes are understood only for `cd`, `pushd`, `env -C`/`--chdir` and `sudo -D`/`--chdir`; extraction is understood only for `tar` and `unzip` (other archive tools such as `7z`, `cpio`, `ditto` or `bsdtar` are not).
+  (Extraction without a target folder is also blocked in any folder when a relative protected name such as `opencode.json` is configured, because it may land there.)
+- Moving or overwriting instead of deleting (`mv x /dev/null`, `> file` truncation of unprotected files), and `git reset --hard` or `git checkout -- .`, which are not blocked.
+- Recursive search over a directory that happens to contain secrets (`grep -r KEY .`).
+- Network exfiltration of non-secret-named files.
+
+`.env.example` and any name starting with `.env.` are blocked **on purpose**: the pattern is deliberately broad. Narrow `secretPatterns` in your config if you need to read examples.
+
+## Tests
+
+```sh
+bash tests/run.sh
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

@@ -1,0 +1,337 @@
+// Rule evaluation. It parses shell commands with a small quote-aware lexer; it is a pattern-based safety net, not a sandbox.
+import { basename, dirname, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { realpathSync } from "node:fs";
+
+export const DEFAULT_CONFIG = {
+  blockDelete: true,
+  deleteAlternative: "safe-trash",
+  protectedBranches: ["main", "master"],
+  secretPatterns: ["(^|/)\\.env($|\\.)", "id_rsa", "\\.pem$", "\\.p12$", "credentials\\.json$"],
+  protectedPaths: ["opencode.json", "opencode.jsonc", ".opencode", "~/.config/opencode"],
+};
+
+const WRAPPERS = {
+  sudo: ["--chdir", "-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t"], doas: ["-u", "-C"],
+  env: ["--chdir", "-u", "-C", "-S"], command: [], builtin: [], nohup: [], exec: ["-a"], time: ["-f", "-o"],
+  nice: ["-n"], ionice: ["-c", "-n", "-p"], timeout: ["-k", "-s"], stdbuf: ["-i", "-o", "-e"], setsid: [], busybox: [],
+  xargs: ["-I", "-n", "-L", "-P", "-s", "-E", "-d", "-a", "-R", "-S"],
+  caffeinate: ["-t", "-w"], chrt: [], flock: [], watch: [], parallel: [],
+};
+const RESERVED = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "case", "esac", "{", "}", "!", "coproc", "select"]);
+const OPT_ARGS = { watch: ["-n", "--interval"], parallel: ["-j", "--jobs", "-n", "-N", "-S", "-a", "--sshlogin", "--results", "--colsep", "-L", "-l", "--delimiter", "-d"], flock: ["-w", "--timeout", "-E", "--conflict-exit-code"] };
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish"]);
+const DELETERS = new Set(["rm", "rmdir", "unlink", "shred", "srm"]);
+const SAFE_WITH_SECRETS = new Set(["ls", "stat", "test", "[", "[["]);
+const READERS = new Set(["dd", "tar", "zip", "unzip", "7z", "7za", "jq", "yq", "openssl", "gpg", "rev", "paste", "cat", "tac", "nl", "bat", "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk", "less", "more",
+  "head", "tail", "cut", "strings", "base64", "xxd", "od", "hexdump", "cp", "mv", "scp", "rsync", "curl", "sort", "uniq", "diff", "cmp",
+  "source", ".", "vi", "vim", "nano", "emacs", "open", "tee", "ln"]);
+const WRITERS = new Set(["tee", "cp", "mv", "touch", "truncate", "install", "ln", "dd", "rsync", "chmod", "chown", "chgrp"]);
+const INTERPRETERS = new Set(["python", "python2", "python3", "node", "nodejs", "perl", "ruby", "php", "deno", "bun"]);
+const CODE_DELETE = /(os\.(remove|unlink|rmdir|removedirs)|shutil\.rmtree|\.unlink\(|rmSync|rmdirSync|unlinkSync|fs\.(rm|unlink|rmdir)\b|\bunlink\s*\(|File\.delete|FileUtils\.rm|rm_rf|(^|[\s"'`;|&(])rm\s)/;
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+function matchParen(s, open) {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\\") { i++; continue; }
+    if (ch === "'") { const j = s.indexOf("'", i + 1); i = j < 0 ? s.length : j; continue; }
+    if (ch === '"') { i++; while (i < s.length && s[i] !== '"') { if (s[i] === "\\") i++; i++; } continue; }
+    if (ch === "(") depth++;
+    if (ch === ")" && --depth === 0) return i;
+  }
+  return s.length;
+}
+
+export function lex(input) {
+  let src = String(input ?? "");
+  const subs = [];
+  // heredocs: drop the body, but keep it as code to check when the line feeds a shell
+  src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
+    const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
+    if (/\b(ba|z|da|k|a)?sh\b/.test(line)) subs.push(body);
+    return "<< " + d + rest;
+  });
+  const segs = []; let cur = []; let word = ""; let has = false;
+  const flushWord = () => { if (has) cur.push(word); word = ""; has = false; };
+  const flushSeg = () => { flushWord(); if (cur.length) segs.push(cur); cur = []; };
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === "\\") { if (i + 1 < src.length) { word += src[++i]; has = true; } continue; }
+    if (ch === "'") { const j = src.indexOf("'", i + 1); const e = j < 0 ? src.length : j; word += src.slice(i + 1, e); has = true; i = e; continue; }
+    if (ch === '"') {
+      has = true; i++;
+      while (i < src.length && src[i] !== '"') {
+        if (src[i] === "\\" && i + 1 < src.length) { word += src[i + 1]; i += 2; continue; }
+        if (src[i] === "$" && src[i + 1] === "(") { const e = matchParen(src, i + 1); subs.push(src.slice(i + 2, e)); word += "SUB"; i = e + 1; continue; }
+        if (src[i] === "`") { const e = src.indexOf("`", i + 1); const z = e < 0 ? src.length : e; subs.push(src.slice(i + 1, z)); word += "SUB"; i = z + 1; continue; }
+        word += src[i++];
+      }
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === "(") { const e = matchParen(src, i + 1); subs.push(src.slice(i + 2, e)); word += "SUB"; has = true; i = e; continue; }
+    if (ch === "`") { const e = src.indexOf("`", i + 1); const z = e < 0 ? src.length : e; subs.push(src.slice(i + 1, z)); word += "SUB"; has = true; i = z; continue; }
+    if ((ch === "<" || ch === ">") && src[i + 1] === "(") { const e = matchParen(src, i + 1); subs.push(src.slice(i + 2, e)); flushWord(); i = e; continue; }
+    if (ch === "#" && !has) { while (i < src.length && src[i] !== "\n") i++; flushSeg(); continue; }
+    if (ch === ";" || ch === "&" || ch === "|" || ch === "\n" || ch === "(" || ch === ")") { flushSeg(); continue; }
+    if (ch === ">" || ch === "<") {
+      flushWord(); let op = ch;
+      while (src[i + 1] === ch || (ch === ">" && src[i + 1] === "|")) op += src[++i];
+      cur.push(op); continue;
+    }
+    if (/\s/.test(ch)) { flushWord(); continue; }
+    word += ch; has = true;
+  }
+  flushSeg();
+  return { segs, subs };
+}
+
+export function normalize(words, chdirs = []) {
+  let w = [...words];
+  for (;;) {
+    while (w.length && ASSIGN.test(w[0])) w.shift();
+    if (!w.length) return w;
+    if (RESERVED.has(w[0])) { w.shift(); continue; }
+    const base = basename(w[0]);
+    if (!Object.hasOwn(WRAPPERS, base)) return w;
+    if (base === "watch" || base === "parallel" || base === "flock") {
+      let i = 1, cmdString;
+      while (i < w.length) {
+        const x = w[i];
+        if (x === "--") { i++; break; }
+        if (base === "flock" && (x === "-c" || x === "--command") && w[i + 1] !== undefined) { cmdString = w[i + 1]; i += 2; continue; }
+        if (x.startsWith("-") && x.length > 1) { i += OPT_ARGS[base].includes(x) ? 2 : 1; continue; }
+        break;
+      }
+      if (base === "flock" && cmdString === undefined) {
+        i++; // skip the lock file
+        if ((w[i] === "-c" || w[i] === "--command") && w[i + 1] !== undefined) { cmdString = w[i + 1]; i += 2; }
+      }
+      let rest = w.slice(i);
+      if (base === "parallel") { const k = rest.findIndex((y) => y === ":::" || y === "::::"); if (k >= 0) rest = rest.slice(0, k); }
+      w = ["sh", "-c", cmdString !== undefined ? cmdString : rest.join(" ")];
+      continue;
+    }
+    if (base === "command" && w.slice(1).some((x) => x === "-v" || x === "-V")) return [];
+    const withArg = WRAPPERS[base];
+    let i = 1;
+    while (i < w.length) {
+      const x = w[i];
+      if (x === "--") { i++; break; }
+      if (base === "env" && ASSIGN.test(x)) { i++; continue; }
+      if ((base === "env" && x === "-C") || (base === "sudo" && x === "-D") || x === "--chdir") { if (w[i + 1] !== undefined) chdirs.push(w[i + 1]); i += 2; continue; }
+      if (x.startsWith("--chdir=")) { chdirs.push(x.slice(8)); i++; continue; }
+      const grp = base === "env" ? /^-([a-zA-Z]*?)C(.*)$/.exec(x) : base === "sudo" ? /^-([a-zA-Z]*?)D(.*)$/.exec(x) : null;
+      if (grp) { if (grp[2] !== "") { chdirs.push(grp[2]); i++; } else { if (w[i + 1] !== undefined) chdirs.push(w[i + 1]); i += 2; } continue; }
+      if (x.startsWith("-") && x.length > 1) { i += withArg.includes(x) ? 2 : 1; continue; }
+      break;
+    }
+    if (base === "timeout" && i < w.length) i++;
+    if (base === "chrt" && /^\d+$/.test(w[i] || "")) i++;
+    w = w.slice(i);
+  }
+}
+
+function expand(p) { return p === "~" || p.startsWith("~/") ? homedir() + p.slice(1) : p; }
+function resolved(p, cwd) {
+  const abs = resolve(cwd, expand(p));
+  let probe = abs; const tail = [];
+  for (;;) {
+    try { const real = realpathSync(probe); return tail.length ? resolve(real, ...tail.reverse()) : real; } catch {
+      const up = dirname(probe); if (up === probe) return abs;
+      tail.push(basename(probe)); probe = up;
+    }
+  }
+}
+function underAny(p, list, cwd, bases = [cwd]) {
+  const rp = resolved(p, cwd);
+  return list.some((entry) => bases.some((b) => { const e = resolved(entry, b); return rp === e || rp.startsWith(e + sep); }));
+}
+function parts(arg) { return [arg, ...arg.split(/[=@:,]/).filter(Boolean)]; }
+
+class Ctx {
+  constructor(cfg, ctx) {
+    this.c = { ...DEFAULT_CONFIG, ...cfg };
+    this.cwd = ctx.cwd || process.cwd();
+    this.cwd0 = this.cwd;
+    this.cwdUnknown = false;
+    this.secrets = this.c.secretPatterns.map((p) => new RegExp(p, "i"));
+    this.protected = [...this.c.protectedPaths, ...(ctx.extraProtected || [])];
+  }
+  secret(a) { return parts(a).some((x) => this.secrets.some((r) => r.test(x))); }
+  codeTouchesProtected(code) {
+    if (!/(open|write|put_contents|fs\.|unlink|rename|copy|move|remove|truncate|File\.|touch|chmod|>)/i.test(code)) return false;
+    return this.protected.some((e) => {
+      const r = resolved(e, this.cwd), b = basename(r);
+      return code.includes(e) || code.includes(r) || (this.cwdUnknown && !e.startsWith("/")) || (b.length >= 4 && (b.includes(".") || b.length >= 8) && code.includes(b));
+    });
+  }
+  containsProt(a) { if (!this.protected.length || !a) return false; const r = resolved(a, this.cwd); return this.protected.some((e) => this.bases().some((b) => resolved(e, b).startsWith(r + sep))); }
+  bases() { return [...new Set([this.cwd0, this.cwd])]; }
+  prot(a) {
+    if (!this.protected.length) return false;
+    return parts(a).some((x) => x.length > 0 && ((this.cwdUnknown && !x.startsWith("/") && !x.startsWith("~")) || underAny(x, this.protected, this.cwd, this.bases())));
+  }
+  chdir(target) {
+    if (target === undefined) { this.cwd = homedir(); return; }
+    if (target === "-" || /[$*?[{]|SUB/.test(target)) { this.cwdUnknown = true; return; }
+    this.cwd = resolved(target, this.cwd);
+  }
+}
+const hit = (rule, reason) => ({ block: true, rule, reason });
+
+function checkArgv(argv, x, depth) {
+  const words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const w = argv[i];
+    if (/^[<>]+\|?$/.test(w)) {
+      const target = argv[i + 1];
+      if (target !== undefined) {
+        if (w.startsWith(">")) {
+          if (x.prot(target)) return hit("protected-path", `redirect into a protected path: ${target}`);
+          if (x.secret(target)) return hit("secrets", `redirect into a secret file: ${target}`);
+        } else if (w === "<" && x.secret(target)) return hit("secrets", `reading a secret file: ${target}`);
+        else if (w === "<<<") { const sh = normalize(argv.slice(0, i)); if (sh.length && SHELLS.has(basename(sh[0]))) { const v = checkString(target, x, depth + 1); if (v) return v; } }
+        i++;
+      }
+      continue;
+    }
+    words.push(w);
+  }
+  const chdirs = [];
+  const w = normalize(words, chdirs);
+  if (!w.length) return null;
+  if (!chdirs.length) return checkCmd(w, x, depth);
+  const saved = [x.cwd, x.cwdUnknown];
+  for (const d of chdirs) x.chdir(d);
+  try { return checkCmd(w, x, depth); } finally { [x.cwd, x.cwdUnknown] = saved; }
+}
+
+function checkCmd(w, x, depth) {
+  const cmd = basename(w[0]);
+  const args = w.slice(1);
+  const c = x.c;
+  if (/[*?[{]/.test(w[0]) && w[0] !== "[" && w[0] !== "[[") return hit("wildcard-command", "a wildcard or brace in the command position cannot be inspected and is blocked");
+  if (cmd === "cd" || cmd === "pushd") { const t = args.filter((a) => a !== "--" && !/^-[LPe@]+$/.test(a))[0]; x.chdir(t); return null; }
+  if (cmd === "popd") { x.cwdUnknown = true; return null; }
+  const last = args.filter((a) => !a.startsWith("-")).slice(-1)[0];
+  const flagVal = (names) => { const out = []; args.forEach((a, i) => { for (const n of names) { if (a === n && args[i + 1] !== undefined) out.push(args[i + 1]); else if (n.startsWith("--") && a.startsWith(n + "=")) out.push(a.slice(n.length + 1)); else if (!n.startsWith("--") && a.startsWith(n) && a.length > n.length) out.push(a.slice(n.length)); } }); return out; };
+  if (cmd === "curl" && flagVal(["-o", "--output"]).some((a) => x.prot(a) || x.secret(a))) return hit("protected-path", "curl -o into a protected path is blocked");
+  if (cmd === "wget" && flagVal(["-O", "--output-document"]).some((a) => x.prot(a) || x.secret(a))) return hit("protected-path", "wget -O into a protected path is blocked");
+  let dests = [];
+  if (["cp", "rsync", "ln", "install"].includes(cmd) && last) dests = [last];
+  if (cmd === "mv") dests = args.filter((a) => !a.startsWith("-"));
+  if (["cp", "mv", "ln", "install"].includes(cmd)) dests.push(...flagVal(["-t", "--target-directory"]));
+  if (["cp", "mv", "ln", "install"].includes(cmd)) {
+    args.forEach((a, i) => {
+      const m = /^-([a-zA-Z]*?)t(.*)$/.exec(a);
+      if (!m) return;
+      if (m[2] === "") { if (args[i + 1] !== undefined) dests.push(args[i + 1]); } else dests.push(m[2]);
+    });
+  }
+  if (cmd === "tar") {
+    dests = flagVal(["-C", "--directory"]);
+    const extract = args.some((a, i) => a === "--extract" || a === "--get" || /^-[a-zA-Z]*x/.test(a) || (i === 0 && /^[a-zA-Z]*x[a-zA-Z]*$/.test(a)));
+    if (extract && !dests.length) dests = [x.cwd];
+    if (extract && args.some((a) => !a.startsWith("-") && x.prot(a))) return hit("protected-path", "extracting a protected path is blocked");
+  }
+  if (cmd === "unzip") {
+    dests = flagVal(["-d"]);
+    const listing = args.some((a) => /^-[a-zA-Z]*[lptvZ]/.test(a) && !/^-[a-zA-Z]*[do]/.test(a) || a === "-l" || a === "-p" || a === "-t" || a === "-Z");
+    if (!dests.length && !listing) dests = [x.cwd];
+  }
+  if ((cmd === "tar" || cmd === "unzip") && x.cwdUnknown && dests.length === 1 && dests[0] === x.cwd) return hit("protected-path", "extracting into an unknown directory is blocked");
+  if (dests.some((d) => x.containsProt(d) || (["cp", "mv", "ln", "install"].includes(cmd) && x.prot(d)))) return hit("protected-path", "destination is, or moves, a folder that contains a protected path");
+
+  if (SHELLS.has(cmd)) {
+    for (let i = 0; i < args.length; i++) {
+      if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(args[i])) {
+        let j = i + 1;
+        while (args[j] !== undefined && (args[j] === "--" || /^[-+]/.test(args[j]))) j++;
+        if (args[j] !== undefined) { const v = checkString(args[j], x, depth + 1); if (v) return v; }
+        break;
+      }
+    }
+  }
+  if (cmd === "eval") { const v = checkString(args.join(" "), x, depth + 1); if (v) return v; }
+  if (c.blockDelete && DELETERS.has(cmd)) return hit("delete", `deleting is blocked; use ${c.deleteAlternative} instead`);
+  if (cmd === "find") {
+    if (c.blockDelete && args.includes("-delete")) return hit("delete", `find -delete is blocked; use ${c.deleteAlternative} instead`);
+    for (let i = 0; i < args.length; i++) {
+      if (["-exec", "-execdir", "-ok", "-okdir"].includes(args[i])) {
+        const sub = []; for (let j = i + 1; j < args.length && args[j] !== ";" && args[j] !== "+"; j++) sub.push(args[j]);
+        const v = checkArgv(sub, x, depth + 1); if (v) return v;
+      }
+    }
+  }
+  let gitSub = null;
+  if (cmd === "git") {
+    let i = 0;
+    while (i < args.length && args[i].startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].includes(args[i]) ? 2 : 1;
+    const sub = args[i]; const rest = args.slice(i + 1); gitSub = sub;
+    if (sub === "push") {
+      const forced = rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
+      if (forced) return hit("force-push", "force push is blocked (any remote, any branch, including --force-with-lease)");
+      const del = rest.includes("--delete") || rest.includes("-d") || rest.some((a) => a.startsWith(":"));
+      if (del) return hit("force-push", "deleting remote refs (--delete, :branch) is blocked");
+    }
+    if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
+    if (sub === "clean" && c.blockDelete && !rest.some((a) => a === "-n" || a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return hit("delete", "git clean deletes untracked files and is blocked");
+  }
+  if (cmd === "rsync" && c.blockDelete && args.some((a) => /^--del(ete(-[a-z-]+)?)?$/.test(a) || a === "--remove-source-files")) return hit("delete", "rsync --delete (and variants) is blocked");
+  if (INTERPRETERS.has(cmd)) {
+    const codes = [];
+    for (let i = 0; i < args.length; i++) if (/^(-[a-zA-Z]*[cepEr]|--eval|--print)$/.test(args[i]) && args[i + 1] !== undefined) codes.push(args[i + 1]);
+    if (cmd === "deno" && args[0] === "eval" && args[1] !== undefined) codes.push(args[1]);
+    for (const code of codes) {
+      if (c.blockDelete && CODE_DELETE.test(code)) return hit("delete", `inline code that deletes files is blocked; use ${c.deleteAlternative}`);
+      if (x.codeTouchesProtected(code)) return hit("protected-path", "inline interpreter code that writes to a protected path is blocked");
+    }
+  }
+  if (READERS.has(cmd) && args.some((a) => x.secret(a))) return hit("secrets", "reading, copying or sending a secret file is blocked");
+  if (!SAFE_WITH_SECRETS.has(cmd) && !(cmd === "git" && gitSub === "check-ignore") && args.some((a) => x.secret(a))) return hit("secrets", "a secret file was passed to a command; only ls, stat, test, [ and git check-ignore may receive it");
+  if (cmd === "security" && /find-generic-password|find-internet-password|dump-keychain/.test(args.join(" "))) return hit("secrets", "keychain reads are blocked");
+  const inPlace = (cmd === "sed" || cmd === "perl") && args.some((a) => /^-[a-zA-Z]*i/.test(a) || /^--in-place(=.*)?$/.test(a));
+  if ((WRITERS.has(cmd) || inPlace) && args.some((a) => x.prot(a))) return hit("protected-path", "modifying a protected path is blocked");
+  if (inPlace && args.some((a) => x.secret(a))) return hit("secrets", "editing a secret file is blocked");
+  return null;
+}
+
+function checkString(str, x, depth = 0) {
+  if (depth > 8) return hit("depth", "command nesting is too deep to inspect");
+  if (/(<<|\|)\s*(?:(?:sudo|env|nohup|time)\s+)*(?:\S*\/)?(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/.test(str) || /\b(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b[^|;&\n]*<</.test(str)) {
+    if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
+    if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
+  }
+  const { segs, subs } = lex(str);
+  for (const s of subs) { const v = checkString(s, x, depth + 1); if (v) return v; }
+  for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
+  return null;
+}
+
+export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
+  const x = new Ctx(cfg, ctx);
+  const t = String(tool || "").toLowerCase();
+  const fields = [input?.filePath, input?.file_path, input?.path, input?.file, input?.include, input?.glob, t === "glob" ? input?.pattern : undefined].filter((v) => typeof v === "string" && v);
+  for (const k of ["filePaths", "file_paths", "paths", "files"]) {
+    if (Array.isArray(input?.[k])) for (const e of input[k]) {
+      if (typeof e === "string" && e) fields.push(e);
+      else if (e && typeof e === "object") for (const v of [e.filePath, e.path, e.file]) if (typeof v === "string" && v) fields.push(v);
+    }
+  }
+  const patchText = input?.patchText ?? input?.patch_text ?? input?.patch;
+  if (typeof patchText === "string") {
+    for (const m of patchText.matchAll(/^\s*\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm)) fields.push(m[1]);
+  }
+  if (["read", "write", "edit", "multiedit", "patch", "apply_patch", "grep", "glob", "list"].includes(t)) {
+    for (const p of fields) {
+      if (x.secret(p)) return hit("secrets", `access to a secret file is blocked: ${p}`);
+      if (!["read", "grep", "glob", "list"].includes(t) && x.prot(p)) return hit("protected-path", `path is protected: ${p}`);
+    }
+  }
+  if (t === "bash" || t === "shell") {
+    return checkString(input?.command, x) ?? { block: false };
+  }
+  return { block: false };
+}

@@ -1,0 +1,5 @@
+{
+  "plugin": [
+    "./path/to/opencode-guards/src/index.js"
+  ]
+}

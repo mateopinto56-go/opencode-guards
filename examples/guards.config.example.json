@@ -1,0 +1,19 @@
+{
+  "blockDelete": true,
+  "deleteAlternative": "safe-trash",
+  "protectedBranches": [
+    "main",
+    "release"
+  ],
+  "secretPatterns": [
+    "(^|/)\\.env($|\\.)",
+    "\\.pem$"
+  ],
+  "protectedPaths": [
+    "opencode.json",
+    "opencode.jsonc",
+    ".opencode",
+    "~/.config/opencode",
+    "/etc/"
+  ]
+}

@@ -1,0 +1,71 @@
+[English](README.md) | Español
+
+# opencode-guards
+
+Plugin pequeño y configurable de barreras de seguridad para [OpenCode](https://opencode.ai). Antes de ejecutar una herramienta puede bloquear:
+
+- `rm` / `rmdir` / `unlink` (indicando una alternativa recuperable como `safe-trash`);
+- `git push` forzado (cualquier remoto y rama, incluido `--force-with-lease`);
+- leer o enviar archivos secretos (`.env`, llaves, volcados del llavero);
+- escrituras en rutas protegidas.
+
+Una persona puede permitir una acción bloqueada creando un permiso de un solo uso con caducidad (nunca para rutas protegidas). Las escrituras al archivo del permiso, a la configuración, a la carpeta del plugin y a la propia configuración de OpenCode (`opencode.json`, `.opencode`, `~/.config/opencode`) se bloquean por defecto en write, edit, apply_patch, redirecciones y escritores *listados* de shell, y código en línea de intérpretes. Esto **reduce el riesgo** de que un agente se dé permiso a sí mismo; **no es una garantía absoluta** (ver Límites).
+
+## Instalación
+
+```sh
+git clone <este repositorio>
+```
+
+Añade la ruta del plugin a tu configuración de OpenCode (ver `examples/opencode.example.json`). Requiere Node 20+, sin otras dependencias.
+
+## Configuración
+
+Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":1900000000000}`; se renombra tras su primer uso.
+
+## Ejemplo
+
+```js
+import { evaluate } from "./src/rules.js";
+evaluate("bash", { command: "git push --force origin main" });
+// { block: true, rule: "force-push", reason: "force push to a protected branch is blocked" }
+```
+
+## Límites
+
+Este plugin es una **red de seguridad basada en patrones, no un aislamiento**. Analiza el texto del comando; no puede ver lo que hace un programa una vez que se ejecuta. Úsalo como una capa más: combínalo con los permisos nativos de OpenCode (reglas de preguntar/denegar para herramientas y comandos) y ejecuta el trabajo no confiable dentro de un sandbox (contenedor, máquina virtual o usuario restringido).
+
+Qué cubre: prefijos como `sudo`, `doas`, `env`, `command`, `nice`, `ionice`, `chrt`, `xargs`, `time`, `nohup`, `timeout`, `stdbuf`, `caffeinate`, `flock`, `watch` y `parallel`; palabras reservadas de la shell (`if`, `then`, `do`, `while`, `{ }`, `!`, `case`...) para revisar cada comando del cuerpo; rutas de ejecutables; `$( )`, comillas inversas, `( )`, `bash -c`/`sh -c`/`zsh -c`/`dash -c` (también con `--`), `eval`, here-strings y heredocs que alimentan una shell; `find -delete` y `-exec rm`; `git clean`; `git rm -r`; `rsync --delete` y sus variantes; cualquier `git push` forzado o destructivo (`--force`, `--force-with-lease`, `+ref`, `--mirror`, `--prune`, `--delete`, `:rama`; también `git -C x push`, cualquier remoto); lectores y copiadores de archivos secretos (y cualquier comando que reciba un archivo secreto, salvo `ls`, `stat`, `test`, `[` y `git check-ignore`); redirecciones (`>`, `>>`) y escritores hacia rutas protegidas (se resuelven rutas relativas y `..`, y se siguen los enlaces simbólicos); código en línea de `python`/`node`/`ruby`/`perl`/`php`/`deno` que escribe en una ruta protegida; y las herramientas read, grep, glob, write, edit y apply_patch del agente (cada ruta de un parche: Add, Update, Delete y Move to). El archivo del permiso, el archivo `OPENCODE_GUARDS_CONFIG`, la carpeta `src/` del plugin, `opencode.json`, `.opencode` y `~/.config/opencode` quedan protegidos por defecto; definir `protectedPaths` en tu configuración sustituye esos tres últimos valores (el permiso, la configuración y el plugin siguen protegidos). Un permiso nunca anula un bloqueo de ruta protegida.
+
+Saltos conocidos que quedan:
+- Programas que leen o borran por su cuenta: scripts (`bash script.sh`, `make`, scripts de paquetes), `python script.py`, binarios compilados, editores, alias y ganchos de `git`.
+- **Solo se desenvuelven los envoltorios y herramientas listados arriba.** Cualquier otro (`strace`, `ssh host cmd`, `docker run`, variantes de `find ... -exec` no mostradas, ejecutores propios) no se inspecciona.
+- **Un script guardado en un archivo** puede hacer todo lo que el agente podría escribir ahí, incluso editar el permiso, la configuración o el plugin. Escribir el archivo no se bloquea salvo que su ruta esté protegida, y ejecutarlo es opaco para este plugin.
+- La detección de intérpretes busca una ruta protegida junto a una palabra de escritura en el código en línea; el código que construye la ruta en tiempo de ejecución la evade.
+- Ofuscación que el analizador no resuelve: variables (`$CMD x`), escapes `$'...'`, construir cadenas, `echo 'rm x' | sh`, comandos decodificados desde base64, nombres de comando leídos de archivos.
+- El código en línea de intérpretes solo se detecta con una heurística de palabras clave (`os.remove`, `rmSync`, ...).
+- **Comodines y llaves fuera de la posición del comando** (`cat .en?`, `> perm*.json`) no se expanden; solo se bloquea un comodín en la posición del comando (`/bin/r? x`, `{r,}m x`).
+- **Escritores que no están en la lista.** Solo se revisan como escritores los listados (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Los demás pasan: `sed w`, `awk` con redirección, `ditto`, `patch`, `git apply`, `git checkout` o `git restore` sobre los archivos del plugin.
+- **Los destinos que son una carpeta solo se revisan en `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` y `unzip -d`** (último operando o valor de la opción). Otras herramientas, rutas indirectas y trucos con enlaces simbólicos pasan; renombrar la carpeta padre solo se revisa en `mv`.
+- **El código de un intérprete por la entrada estándar** (heredoc, here-string, pipe) usa la misma heurística de palabras clave que `-c`/`-e`; el código armado en tiempo de ejecución, o leído de un archivo, no se ve.
+- **Casos sueltos:** `env -S`, funciones y alias de shell, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, `osascript`, `xcrun` y rutas de `apply_patch` con espacios.
+- **El seguimiento de `cd`/`pushd` es lineal y aproximado.** Sigue los destinos literales en orden, también dentro de `sh -c`; los destinos que son variables, comodines, `cd -` o `popd` hacen que se bloqueen las escrituras relativas posteriores. No modela ramas ni el alcance de subshells (se supone que un `cd` dentro de `( )` persiste), y no ve una función o script de shell que cambie de directorio.
+- **Los argumentos de lista de las herramientas del agente** se leen solo de las claves `filePaths`, `file_paths`, `paths` y `files`; otras formas no se inspeccionan.
+- **Las cabeceras de un parche** se reconocen por línea (`*** Add/Update/Delete File:`, `*** Move to:`, con sangría o sin ella); no se ven rutas con saltos de línea ni escritas de otra forma.
+- **Cualquier comando, opción de envoltorio o herramienta de archivos que no esté listado aquí puede cambiar de directorio o escribir archivos sin ser detectado; trata este plugin como una alarma, no como un sandbox** («Any command, wrapper option or archive tool not listed here may change directory or write files without being detected; treat this plugin as a tripwire, not a sandbox.»). Los cambios de directorio solo se entienden con `cd`, `pushd`, `env -C`/`--chdir` y `sudo -D`/`--chdir`; la extracción solo con `tar` y `unzip` (otras herramientas como `7z`, `cpio`, `ditto` o `bsdtar` no).
+  (La extracción sin carpeta de destino también se bloquea en cualquier carpeta cuando hay un nombre protegido relativo como `opencode.json`, porque podría caer allí.)
+- Mover o sobrescribir en vez de borrar (`mv x /dev/null`, truncar con `>` archivos no protegidos), y `git reset --hard` o `git checkout -- .`, que no se bloquean.
+- Búsqueda recursiva sobre un directorio que contiene secretos (`grep -r KEY .`).
+- Exfiltración por red de archivos cuyo nombre no parece secreto.
+
+`.env.example` y cualquier nombre que empiece por `.env.` se bloquean **a propósito**: el patrón es amplio de forma deliberada. Acota `secretPatterns` en tu configuración si necesitas leer ejemplos.
+
+## Pruebas
+
+```sh
+bash tests/run.sh
+```
+
+## Licencia
+
+MIT, ver [LICENSE](LICENSE).
