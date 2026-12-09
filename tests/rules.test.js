@@ -381,3 +381,21 @@ test("env C and sudo D inside a group of short options", () => {
   allowed("sudo -bD /tmp/elsewhere tee out.json", {}, ctx);
   cleanSelf();
 });
+
+test("zip -m / --move deletes the originals and counts as a delete", () => {
+  blocked("zip -m out.zip a.txt", "delete");
+  blocked("zip -rm out.zip dir", "delete");
+  blocked("zip -mr out.zip dir", "delete");
+  blocked("zip --move out.zip a.txt", "delete");
+  blocked("echo ok && zip -m out.zip a.txt", "delete");
+  blocked("sudo zip -m out.zip a.txt", "delete");
+  allowed("zip -m out.zip a.txt", { blockDelete: false });
+  // what main already blocked stays blocked
+  blocked("rm out.zip", "delete");
+  blocked("find . -delete", "delete");
+  blocked("rsync --remove-source-files a b", "delete");
+  allowed("zip out.zip a.txt");
+  allowed("zip -r out.zip dir");
+  allowed("zip -q -9 out.zip a.txt");
+  allowed("zip -x '*.log' -r out.zip dir");
+});
