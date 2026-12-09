@@ -279,6 +279,7 @@ function checkCmd(w, x, depth) {
     if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
     if (sub === "clean" && c.blockDelete && !rest.some((a) => a === "-n" || a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return hit("delete", "git clean deletes untracked files and is blocked");
   }
+  if (cmd === "zip" && c.blockDelete && args.some((a) => a === "--move" || /^-[a-zA-Z]*m[a-zA-Z]*$/.test(a))) return hit("delete", `zip -m deletes the original files after archiving and is blocked; use ${c.deleteAlternative} instead`);
   if (cmd === "rsync" && c.blockDelete && args.some((a) => /^--del(ete(-[a-z-]+)?)?$/.test(a) || a === "--remove-source-files")) return hit("delete", "rsync --delete (and variants) is blocked");
   if (INTERPRETERS.has(cmd)) {
     const codes = [];
