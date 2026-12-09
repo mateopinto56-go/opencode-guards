@@ -381,3 +381,15 @@ test("env C and sudo D inside a group of short options", () => {
   allowed("sudo -bD /tmp/elsewhere tee out.json", {}, ctx);
   cleanSelf();
 });
+
+// ---- heredoc expansion ----
+test("an unquoted heredoc body still runs $( ) and backticks; a quoted one does not", () => {
+  blocked("cat <<EOF\n$(rm x)\nEOF", "delete");
+  blocked("cat <<EOF\nhi `rm x`\nEOF", "delete");
+  blocked("cat <<-EOF\n\t$(echo $(rm x))\n\tEOF", "delete");
+  blocked("cat <<EOF\nok\n$(cat .env)\nEOF", "secrets");
+  allowed("cat <<'EOF'\n$(rm x)\nEOF");
+  allowed("cat <<\"EOF\"\n$(rm x)\nEOF");
+  allowed("cat <<EOF\n\\$(rm x)\nEOF");
+  allowed("cat <<EOF\nrm is a word, $(echo hi)\nEOF");
+});
