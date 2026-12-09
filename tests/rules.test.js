@@ -381,3 +381,11 @@ test("env C and sudo D inside a group of short options", () => {
   allowed("sudo -bD /tmp/elsewhere tee out.json", {}, ctx);
   cleanSelf();
 });
+
+test("git push: unambiguous abbreviations of long options are still forced or destructive", () => {
+  for (const c of ["git push --dele origin x", "git push --del origin x", "git push --mirro", "git push --prun origin", "git push --force-w origin HEAD:x",
+    "git push --force-if origin HEAD:x", "git push --force-with-lease=x origin HEAD:x", "git -C x push --delet origin b", "sudo git push --mirro"]) blocked(c, "force-push");
+  // never weaker than main: every spelling main already blocked is still blocked
+  for (const c of ["git push --force", "git push --force-with-lease", "git push --force-if-includes", "git push -f", "git push -fu origin x", "git push origin +x", "git push --mirror", "git push --prune", "git push --delete origin x", "git push -d origin x", "git push origin :x"]) blocked(c, "force-push");
+  for (const c of ["git push --follow-tags origin v1", "git push --dry-run origin feature", "git push --no-verify origin feature", "git push --set-upstream origin feature", "git push --tags", "git push --progress origin feature"]) allowed(c);
+});
