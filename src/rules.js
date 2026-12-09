@@ -44,6 +44,17 @@ function matchParen(s, open) {
   return s.length;
 }
 
+function heredocSubs(body) {
+  const out = [];
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === "\\") { i++; continue; }
+    if (ch === "$" && body[i + 1] === "(") { const e = matchParen(body, i + 1); out.push(body.slice(i + 2, e)); i = e; continue; }
+    if (ch === "`") { const e = body.indexOf("`", i + 1); const z = e < 0 ? body.length : e; out.push(body.slice(i + 1, z)); i = z; }
+  }
+  return out;
+}
+
 export function lex(input) {
   let src = String(input ?? "");
   const subs = [];
@@ -51,6 +62,7 @@ export function lex(input) {
   src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
     const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
     if (/\b(ba|z|da|k|a)?sh\b/.test(line)) subs.push(body);
+    else if (!q && !d.startsWith("\\")) subs.push(...heredocSubs(body)); // an unquoted delimiter still runs $( ) and backticks
     return "<< " + d + rest;
   });
   const segs = []; let cur = []; let word = ""; let has = false;
