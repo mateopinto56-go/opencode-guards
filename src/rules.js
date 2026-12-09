@@ -78,6 +78,8 @@ export function lex(input) {
     if (ch === ">" || ch === "<") {
       flushWord(); let op = ch;
       while (src[i + 1] === ch || (ch === ">" && src[i + 1] === "|")) op += src[++i];
+      // `>& file` and `>&file` send stdout and stderr to the file (not a file-descriptor copy such as `>&2` or `>&-`)
+      if (op === ">" && src[i + 1] === "&" && !/^&\s*(\d+-?|-)(?=[\s;&|)<>]|$)/.test(src.slice(i + 1))) i++;
       cur.push(op); continue;
     }
     if (/\s/.test(ch)) { flushWord(); continue; }

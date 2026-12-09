@@ -381,3 +381,24 @@ test("env C and sudo D inside a group of short options", () => {
   allowed("sudo -bD /tmp/elsewhere tee out.json", {}, ctx);
   cleanSelf();
 });
+
+test("`>& file` and `>&file` redirect into the file, `>&2` and `2>&1` do not", () => {
+  blocked("echo x >& opencode.json", "protected-path");
+  blocked("echo x >&opencode.json", "protected-path");
+  blocked("ls 2>&opencode.json", "protected-path");
+  blocked("echo x >& .opencode/a.txt", "protected-path");
+  blocked("echo x >& server.pem", "secrets");
+  blocked("echo x >&id_rsa", "secrets");
+  // what main already blocked stays blocked
+  blocked("echo x > opencode.json", "protected-path");
+  blocked("echo x &> opencode.json", "protected-path");
+  blocked("echo x 2>opencode.json", "protected-path");
+  blocked("echo x >| opencode.json", "protected-path");
+  blocked("echo x >> opencode.json", "protected-path");
+  allowed("echo x >& out.log");
+  allowed("echo x >&2");
+  allowed("make 2>&1");
+  allowed("make >&- ");
+  allowed("make 2>&1 | tee out.log");
+  allowed("make >&2 && echo done");
+});
