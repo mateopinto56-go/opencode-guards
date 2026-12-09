@@ -381,3 +381,9 @@ test("env C and sudo D inside a group of short options", () => {
   allowed("sudo -bD /tmp/elsewhere tee out.json", {}, ctx);
   cleanSelf();
 });
+
+// ---- more shells ----
+test("fish, csh and tcsh run -c strings and heredocs like the other shells", () => {
+  for (const c of ["csh -c 'rm x'", "tcsh -c 'rm x'", "fish <<EOF\nrm x\nEOF", "csh <<EOF\nrm x\nEOF", "tcsh <<< 'rm x'"]) blocked(c, "delete");
+  allowed("tcsh -c 'echo hi'");
+});
