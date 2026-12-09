@@ -271,9 +271,11 @@ function checkCmd(w, x, depth) {
     while (i < args.length && args[i].startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].includes(args[i]) ? 2 : 1;
     const sub = args[i]; const rest = args.slice(i + 1); gitSub = sub;
     if (sub === "push") {
-      const forced = rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
+      // git accepts any unambiguous prefix of a long option (--dele, --mirro, --force-w, --prun)
+      const longOpt = (names) => rest.some((a) => { const m = /^--([a-z][a-z-]*)(=.*)?$/.exec(a); return !!m && names.some((n) => n.startsWith(m[1])); });
+      const forced = longOpt(["force", "force-with-lease", "force-if-includes", "mirror", "prune"]) || rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
       if (forced) return hit("force-push", "force push is blocked (any remote, any branch, including --force-with-lease)");
-      const del = rest.includes("--delete") || rest.includes("-d") || rest.some((a) => a.startsWith(":"));
+      const del = longOpt(["delete"]) || rest.includes("--delete") || rest.includes("-d") || rest.some((a) => a.startsWith(":"));
       if (del) return hit("force-push", "deleting remote refs (--delete, :branch) is blocked");
     }
     if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
