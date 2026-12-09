@@ -58,11 +58,12 @@ export function lex(input) {
   const flushSeg = () => { flushWord(); if (cur.length) segs.push(cur); cur = []; };
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
-    if (ch === "\\") { if (i + 1 < src.length) { word += src[++i]; has = true; } continue; }
+    if (ch === "\\") { if (src[i + 1] === "\n") { i++; continue; } if (i + 1 < src.length) { word += src[++i]; has = true; } continue; }
     if (ch === "'") { const j = src.indexOf("'", i + 1); const e = j < 0 ? src.length : j; word += src.slice(i + 1, e); has = true; i = e; continue; }
     if (ch === '"') {
       has = true; i++;
       while (i < src.length && src[i] !== '"') {
+        if (src[i] === "\\" && src[i + 1] === "\n") { i += 2; continue; }
         if (src[i] === "\\" && i + 1 < src.length) { word += src[i + 1]; i += 2; continue; }
         if (src[i] === "$" && src[i + 1] === "(") { const e = matchParen(src, i + 1); subs.push(src.slice(i + 2, e)); word += "SUB"; i = e + 1; continue; }
         if (src[i] === "`") { const e = src.indexOf("`", i + 1); const z = e < 0 ? src.length : e; subs.push(src.slice(i + 1, z)); word += "SUB"; i = z + 1; continue; }
