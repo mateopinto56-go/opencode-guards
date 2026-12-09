@@ -381,3 +381,24 @@ test("env C and sudo D inside a group of short options", () => {
   allowed("sudo -bD /tmp/elsewhere tee out.json", {}, ctx);
   cleanSelf();
 });
+
+test("env -S / --split-string runs the string as a command line", () => {
+  blocked("env -S 'rm -rf build'", "delete");
+  blocked("env -S'rm x'", "delete");
+  blocked("env -iS 'rm x'", "delete");
+  blocked("env --split-string 'rm x'", "delete");
+  blocked("env --split-string=rm\\ x", "delete");
+  blocked("env -S 'git push --force origin main'", "force-push");
+  blocked("env -S 'tee opencode.json'", "protected-path");
+  blocked("env -S 'cat id_rsa'", "secrets");
+  blocked("env FOO=1 -S 'rm x'", "delete");
+  // what main already blocked stays blocked
+  blocked("env rm x", "delete");
+  blocked("env -i rm x", "delete");
+  blocked("env FOO=1 rm x", "delete");
+  blocked("env -u A rm x", "delete");
+  blocked("env -C /tmp rm x", "delete");
+  allowed("env -S 'echo hi'");
+  allowed("env -iS 'ls -la'");
+  allowed("env -S 'git push origin feature'");
+});

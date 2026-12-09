@@ -89,7 +89,7 @@ export function lex(input) {
 
 export function normalize(words, chdirs = []) {
   let w = [...words];
-  for (;;) {
+  outer: for (;;) {
     while (w.length && ASSIGN.test(w[0])) w.shift();
     if (!w.length) return w;
     if (RESERVED.has(w[0])) { w.shift(); continue; }
@@ -119,6 +119,17 @@ export function normalize(words, chdirs = []) {
     while (i < w.length) {
       const x = w[i];
       if (x === "--") { i++; break; }
+      if (base === "env") {
+        // -S STRING / --split-string STRING: the string is a command line that env splits and runs
+        const sp = /^-([0iv]*)S(.*)$/.exec(x) || /^--split-string(?:=(.*))?$/.exec(x);
+        if (sp) {
+          const inline = x.startsWith("--") ? sp[1] : sp[2];
+          const used = inline !== undefined && inline !== "" ? 1 : 2;
+          const payload = used === 1 ? inline : w[i + 1] ?? "";
+          w = ["sh", "-c", [payload, ...w.slice(i + used)].join(" ")];
+          continue outer;
+        }
+      }
       if (base === "env" && ASSIGN.test(x)) { i++; continue; }
       if ((base === "env" && x === "-C") || (base === "sudo" && x === "-D") || x === "--chdir") { if (w[i + 1] !== undefined) chdirs.push(w[i + 1]); i += 2; continue; }
       if (x.startsWith("--chdir=")) { chdirs.push(x.slice(8)); i++; continue; }
