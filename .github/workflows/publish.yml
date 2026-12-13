@@ -21,11 +21,15 @@ jobs:
       - name: Smoke test the packed tarball
         run: |
           set -e
-          npm pack --silent
+          mkdir -p "$RUNNER_TEMP/pkg" && npm pack --silent --pack-destination "$RUNNER_TEMP/pkg"
           d=$(mktemp -d)
           cd "$d" && npm init -y >/dev/null
-          npm install --silent "$GITHUB_WORKSPACE"/*.tgz
+          npm install --silent "$RUNNER_TEMP"/pkg/*.tgz
           node --input-type=module -e "await import('@mateopinto56-go/opencode-guards')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball
+          path: ${{ runner.temp }}/pkg/*.tgz
   publish:
     needs: test
     runs-on: ubuntu-latest
@@ -33,13 +37,14 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
+          name: tarball
+          path: pkg
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: https://npm.pkg.github.com
-      - run: npm publish
+      - run: npm publish ./pkg/*.tgz
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
