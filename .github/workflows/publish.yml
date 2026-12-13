@@ -1,0 +1,45 @@
+name: publish
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag must match package.json version
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm install --no-package-lock
+      - run: bash tests/run.sh
+      - name: Smoke test the packed tarball
+        run: |
+          set -e
+          npm pack --silent
+          d=$(mktemp -d)
+          cd "$d" && npm init -y >/dev/null
+          npm install --silent "$GITHUB_WORKSPACE"/*.tgz
+          node --input-type=module -e "await import('@mateopinto56-go/opencode-guards')"
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
