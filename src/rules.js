@@ -50,7 +50,7 @@ export function lex(input) {
   // heredocs: drop the body, but keep it as code to check when the line feeds a shell
   src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
     const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
-    if (/\b(ba|z|da|k|a)?sh\b/.test(line)) subs.push(body);
+    if (/\b(ba|z|da|k|a)?sh\b|fish\b/.test(line)) subs.push(body);
     return "<< " + d + rest;
   });
   const segs = []; let cur = []; let word = ""; let has = false;
@@ -290,6 +290,7 @@ function checkCmd(w, x, depth) {
     if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
     if (sub === "clean" && c.blockDelete && !rest.some((a) => a === "-n" || a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return hit("delete", "git clean deletes untracked files and is blocked");
   }
+  if (cmd === "zip" && c.blockDelete && args.some((a) => a === "--move" || /^-[a-zA-Z]*m[a-zA-Z]*$/.test(a))) return hit("delete", `zip -m deletes the original files after archiving and is blocked; use ${c.deleteAlternative} instead`);
   if (cmd === "rsync" && c.blockDelete && args.some((a) => /^--del(ete(-[a-z-]+)?)?$/.test(a) || a === "--remove-source-files")) return hit("delete", "rsync --delete (and variants) is blocked");
   if (INTERPRETERS.has(cmd)) {
     const codes = [];
