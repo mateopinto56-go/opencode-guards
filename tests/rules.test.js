@@ -382,6 +382,18 @@ test("env C and sudo D inside a group of short options", () => {
   cleanSelf();
 });
 
+// ---- heredoc expansion ----
+test("an unquoted heredoc body still runs $( ) and backticks; a quoted one does not", () => {
+  blocked("cat <<EOF\n$(rm x)\nEOF", "delete");
+  blocked("cat <<EOF\nhi `rm x`\nEOF", "delete");
+  blocked("cat <<-EOF\n\t$(echo $(rm x))\n\tEOF", "delete");
+  blocked("cat <<EOF\nok\n$(cat .env)\nEOF", "secrets");
+  allowed("cat <<'EOF'\n$(rm x)\nEOF");
+  allowed("cat <<\"EOF\"\n$(rm x)\nEOF");
+  allowed("cat <<EOF\n\\$(rm x)\nEOF");
+  allowed("cat <<EOF\nrm is a word, $(echo hi)\nEOF");
+});
+
 test("git push: unambiguous abbreviations of long options are still forced or destructive", () => {
   for (const c of ["git push --dele origin x", "git push --del origin x", "git push --mirro", "git push --prun origin", "git push --force-w origin HEAD:x",
     "git push --force-if origin HEAD:x", "git push --force-with-lease=x origin HEAD:x", "git -C x push --delet origin b", "sudo git push --mirro"]) blocked(c, "force-push");
