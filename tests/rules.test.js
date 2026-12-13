@@ -382,6 +382,24 @@ test("env C and sudo D inside a group of short options", () => {
   cleanSelf();
 });
 
+test("a backslash-newline line continuation joins words like the shell does", () => {
+  blocked("rm\\\n -rf build", "delete");
+  blocked("r\\\nm build", "delete");
+  blocked("rm \\\n  build", "delete");
+  blocked('r"m"\\\n x', "delete");
+  blocked("git push --for\\\nce origin main", "force-push");
+  blocked("tee opencode.json\\\n < /dev/null", "protected-path");
+  blocked("cat id_\\\nrsa", "secrets");
+  blocked("cat x.pem\\\n", "secrets");
+  // what main already blocked stays blocked
+  blocked("echo a \\\n&& rm x", "delete");
+  blocked("rm -rf build", "delete");
+  blocked("git push -f origin main", "force-push");
+  allowed("echo a\\\nb");
+  allowed("ls \\\n -la");
+  allowed("echo 'rm\\\nx'");
+});
+
 // ---- heredoc expansion ----
 test("an unquoted heredoc body still runs $( ) and backticks; a quoted one does not", () => {
   blocked("cat <<EOF\n$(rm x)\nEOF", "delete");
