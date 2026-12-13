@@ -44,13 +44,25 @@ function matchParen(s, open) {
   return s.length;
 }
 
+function heredocSubs(body) {
+  const out = [];
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === "\\") { i++; continue; }
+    if (ch === "$" && body[i + 1] === "(") { const e = matchParen(body, i + 1); out.push(body.slice(i + 2, e)); i = e; continue; }
+    if (ch === "`") { const e = body.indexOf("`", i + 1); const z = e < 0 ? body.length : e; out.push(body.slice(i + 1, z)); i = z; }
+  }
+  return out;
+}
+
 export function lex(input) {
   let src = String(input ?? "");
   const subs = [];
   // heredocs: drop the body, but keep it as code to check when the line feeds a shell
   src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
     const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
-    if (/\b(ba|z|da|k|a)?sh\b/.test(line)) subs.push(body);
+    if (/\b(ba|z|da|k|a)?sh\b|fish\b/.test(line)) subs.push(body);
+    else if (!q && !d.startsWith("\\")) subs.push(...heredocSubs(body)); // an unquoted delimiter still runs $( ) and backticks
     return "<< " + d + rest;
   });
   const segs = []; let cur = []; let word = ""; let has = false;
@@ -90,7 +102,7 @@ export function lex(input) {
 
 export function normalize(words, chdirs = []) {
   let w = [...words];
-  for (;;) {
+  outer: for (;;) {
     while (w.length && ASSIGN.test(w[0])) w.shift();
     if (!w.length) return w;
     if (RESERVED.has(w[0])) { w.shift(); continue; }
@@ -120,6 +132,17 @@ export function normalize(words, chdirs = []) {
     while (i < w.length) {
       const x = w[i];
       if (x === "--") { i++; break; }
+      if (base === "env") {
+        // -S STRING / --split-string STRING: the string is a command line that env splits and runs
+        const sp = /^-([0iv]*)S(.*)$/.exec(x) || /^--split-string(?:=(.*))?$/.exec(x);
+        if (sp) {
+          const inline = x.startsWith("--") ? sp[1] : sp[2];
+          const used = inline !== undefined && inline !== "" ? 1 : 2;
+          const payload = used === 1 ? inline : w[i + 1] ?? "";
+          w = ["sh", "-c", [payload, ...w.slice(i + used)].join(" ")];
+          continue outer;
+        }
+      }
       if (base === "env" && ASSIGN.test(x)) { i++; continue; }
       if ((base === "env" && x === "-C") || (base === "sudo" && x === "-D") || x === "--chdir") { if (w[i + 1] !== undefined) chdirs.push(w[i + 1]); i += 2; continue; }
       if (x.startsWith("--chdir=")) { chdirs.push(x.slice(8)); i++; continue; }
@@ -272,14 +295,17 @@ function checkCmd(w, x, depth) {
     while (i < args.length && args[i].startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].includes(args[i]) ? 2 : 1;
     const sub = args[i]; const rest = args.slice(i + 1); gitSub = sub;
     if (sub === "push") {
-      const forced = rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
+      // git accepts any unambiguous prefix of a long option (--dele, --mirro, --force-w, --prun)
+      const longOpt = (names) => rest.some((a) => { const m = /^--([a-z][a-z-]*)(=.*)?$/.exec(a); return !!m && names.some((n) => n.startsWith(m[1])); });
+      const forced = longOpt(["force", "force-with-lease", "force-if-includes", "mirror", "prune"]) || rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
       if (forced) return hit("force-push", "force push is blocked (any remote, any branch, including --force-with-lease)");
-      const del = rest.includes("--delete") || rest.includes("-d") || rest.some((a) => a.startsWith(":"));
+      const del = longOpt(["delete"]) || rest.includes("--delete") || rest.includes("-d") || rest.some((a) => a.startsWith(":"));
       if (del) return hit("force-push", "deleting remote refs (--delete, :branch) is blocked");
     }
     if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
     if (sub === "clean" && c.blockDelete && !rest.some((a) => a === "-n" || a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return hit("delete", "git clean deletes untracked files and is blocked");
   }
+  if (cmd === "zip" && c.blockDelete && args.some((a) => a === "--move" || /^-[a-zA-Z]*m[a-zA-Z]*$/.test(a))) return hit("delete", `zip -m deletes the original files after archiving and is blocked; use ${c.deleteAlternative} instead`);
   if (cmd === "rsync" && c.blockDelete && args.some((a) => /^--del(ete(-[a-z-]+)?)?$/.test(a) || a === "--remove-source-files")) return hit("delete", "rsync --delete (and variants) is blocked");
   if (INTERPRETERS.has(cmd)) {
     const codes = [];
