@@ -50,7 +50,7 @@ export function lex(input) {
   // heredocs: drop the body, but keep it as code to check when the line feeds a shell
   src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
     const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
-    if (/\b(ba|z|da|k|a)?sh\b/.test(line)) subs.push(body);
+    if (/\b(ba|z|da|k|a)?sh\b|fish\b/.test(line)) subs.push(body);
     return "<< " + d + rest;
   });
   const segs = []; let cur = []; let word = ""; let has = false;
@@ -89,7 +89,7 @@ export function lex(input) {
 
 export function normalize(words, chdirs = []) {
   let w = [...words];
-  for (;;) {
+  outer: for (;;) {
     while (w.length && ASSIGN.test(w[0])) w.shift();
     if (!w.length) return w;
     if (RESERVED.has(w[0])) { w.shift(); continue; }
@@ -119,6 +119,17 @@ export function normalize(words, chdirs = []) {
     while (i < w.length) {
       const x = w[i];
       if (x === "--") { i++; break; }
+      if (base === "env") {
+        // -S STRING / --split-string STRING: the string is a command line that env splits and runs
+        const sp = /^-([0iv]*)S(.*)$/.exec(x) || /^--split-string(?:=(.*))?$/.exec(x);
+        if (sp) {
+          const inline = x.startsWith("--") ? sp[1] : sp[2];
+          const used = inline !== undefined && inline !== "" ? 1 : 2;
+          const payload = used === 1 ? inline : w[i + 1] ?? "";
+          w = ["sh", "-c", [payload, ...w.slice(i + used)].join(" ")];
+          continue outer;
+        }
+      }
       if (base === "env" && ASSIGN.test(x)) { i++; continue; }
       if ((base === "env" && x === "-C") || (base === "sudo" && x === "-D") || x === "--chdir") { if (w[i + 1] !== undefined) chdirs.push(w[i + 1]); i += 2; continue; }
       if (x.startsWith("--chdir=")) { chdirs.push(x.slice(8)); i++; continue; }
@@ -281,6 +292,7 @@ function checkCmd(w, x, depth) {
     if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
     if (sub === "clean" && c.blockDelete && !rest.some((a) => a === "-n" || a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return hit("delete", "git clean deletes untracked files and is blocked");
   }
+  if (cmd === "zip" && c.blockDelete && args.some((a) => a === "--move" || /^-[a-zA-Z]*m[a-zA-Z]*$/.test(a))) return hit("delete", `zip -m deletes the original files after archiving and is blocked; use ${c.deleteAlternative} instead`);
   if (cmd === "rsync" && c.blockDelete && args.some((a) => /^--del(ete(-[a-z-]+)?)?$/.test(a) || a === "--remove-source-files")) return hit("delete", "rsync --delete (and variants) is blocked");
   if (INTERPRETERS.has(cmd)) {
     const codes = [];
