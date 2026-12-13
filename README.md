@@ -19,6 +19,15 @@ git clone <this repo>
 
 Add the plugin path to your OpenCode config (see `examples/opencode.example.json`). Requires Node 20+, no other dependencies.
 
+Releases are also published to GitHub Packages. The registry asks you to log in even for public packages: use your GitHub username and a personal access token (classic) with `read:packages` as the password ([GitHub docs](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry)).
+
+```sh
+npm login --scope=@mateopinto56-go --auth-type=legacy --registry=https://npm.pkg.github.com
+npm install @mateopinto56-go/opencode-guards
+```
+
+The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`.
+
 ## Configuration
 
 Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use.
