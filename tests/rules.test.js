@@ -399,3 +399,62 @@ test("a backslash-newline line continuation joins words like the shell does", ()
   allowed("ls \\\n -la");
   allowed("echo 'rm\\\nx'");
 });
+
+// ---- heredoc expansion ----
+test("an unquoted heredoc body still runs $( ) and backticks; a quoted one does not", () => {
+  blocked("cat <<EOF\n$(rm x)\nEOF", "delete");
+  blocked("cat <<EOF\nhi `rm x`\nEOF", "delete");
+  blocked("cat <<-EOF\n\t$(echo $(rm x))\n\tEOF", "delete");
+  blocked("cat <<EOF\nok\n$(cat .env)\nEOF", "secrets");
+  allowed("cat <<'EOF'\n$(rm x)\nEOF");
+  allowed("cat <<\"EOF\"\n$(rm x)\nEOF");
+  allowed("cat <<EOF\n\\$(rm x)\nEOF");
+  allowed("cat <<EOF\nrm is a word, $(echo hi)\nEOF");
+});
+
+test("git push: unambiguous abbreviations of long options are still forced or destructive", () => {
+  for (const c of ["git push --dele origin x", "git push --del origin x", "git push --mirro", "git push --prun origin", "git push --force-w origin HEAD:x",
+    "git push --force-if origin HEAD:x", "git push --force-with-lease=x origin HEAD:x", "git -C x push --delet origin b", "sudo git push --mirro"]) blocked(c, "force-push");
+  // never weaker than main: every spelling main already blocked is still blocked
+  for (const c of ["git push --force", "git push --force-with-lease", "git push --force-if-includes", "git push -f", "git push -fu origin x", "git push origin +x", "git push --mirror", "git push --prune", "git push --delete origin x", "git push -d origin x", "git push origin :x"]) blocked(c, "force-push");
+  for (const c of ["git push --follow-tags origin v1", "git push --dry-run origin feature", "git push --no-verify origin feature", "git push --set-upstream origin feature", "git push --tags", "git push --progress origin feature"]) allowed(c);
+});
+
+test("env -S / --split-string runs the string as a command line", () => {
+  blocked("env -S 'rm -rf build'", "delete");
+  blocked("env -S'rm x'", "delete");
+  blocked("env -iS 'rm x'", "delete");
+  blocked("env --split-string 'rm x'", "delete");
+  blocked("env --split-string=rm\\ x", "delete");
+  blocked("env -S 'git push --force origin main'", "force-push");
+  blocked("env -S 'tee opencode.json'", "protected-path");
+  blocked("env -S 'cat id_rsa'", "secrets");
+  blocked("env FOO=1 -S 'rm x'", "delete");
+  // what main already blocked stays blocked
+  blocked("env rm x", "delete");
+  blocked("env -i rm x", "delete");
+  blocked("env FOO=1 rm x", "delete");
+  blocked("env -u A rm x", "delete");
+  blocked("env -C /tmp rm x", "delete");
+  allowed("env -S 'echo hi'");
+  allowed("env -iS 'ls -la'");
+  allowed("env -S 'git push origin feature'");
+});
+
+test("zip -m / --move deletes the originals and counts as a delete", () => {
+  blocked("zip -m out.zip a.txt", "delete");
+  blocked("zip -rm out.zip dir", "delete");
+  blocked("zip -mr out.zip dir", "delete");
+  blocked("zip --move out.zip a.txt", "delete");
+  blocked("echo ok && zip -m out.zip a.txt", "delete");
+  blocked("sudo zip -m out.zip a.txt", "delete");
+  allowed("zip -m out.zip a.txt", { blockDelete: false });
+  // what main already blocked stays blocked
+  blocked("rm out.zip", "delete");
+  blocked("find . -delete", "delete");
+  blocked("rsync --remove-source-files a b", "delete");
+  allowed("zip out.zip a.txt");
+  allowed("zip -r out.zip dir");
+  allowed("zip -q -9 out.zip a.txt");
+  allowed("zip -x '*.log' -r out.zip dir");
+});
