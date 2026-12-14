@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "opencode-guards"
+abstract: >-
+  A small, configurable guard-rail plugin for OpenCode that can block risky
+  tool calls before they run.
+authors:
+  - family-names: "Pinto"
+    given-names: "Mateo"
+repository-code: "https://github.com/mateopinto56-go/opencode-guards"
+license: "MIT"
+version: "0.1.0"
