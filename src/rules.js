@@ -59,6 +59,7 @@ export function lex(input) {
   let src = String(input ?? "");
   const subs = [];
   // heredocs: drop the body, but keep it as code to check when the line feeds a shell
+  // (fail-closed: a shell name anywhere on the line counts, so sudo csh, env tcsh or ssh host csh are covered)
   src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
     const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
     if (/\b(ba|z|da|k|a|c|tc)?sh\b|fish\b/.test(line)) subs.push(body);
