@@ -460,7 +460,14 @@ test("zip -m / --move deletes the originals and counts as a delete", () => {
 });
 
 // ---- more shells ----
-test("fish, csh and tcsh run -c strings and heredocs like the other shells", () => {
-  for (const c of ["csh -c 'rm x'", "tcsh -c 'rm x'", "fish <<EOF\nrm x\nEOF", "csh <<EOF\nrm x\nEOF", "tcsh <<< 'rm x'"]) blocked(c, "delete");
+test("csh and tcsh run -c strings and heredocs like the other shells", () => {
+  for (const c of ["csh -c 'rm x'", "tcsh -c 'rm x'", "fish -c 'rm x'", "fish <<EOF\nrm x\nEOF", "csh <<EOF\nrm x\nEOF", "tcsh <<EOF\nrm x\nEOF", "tcsh <<< 'rm x'"]) blocked(c, "delete");
   allowed("tcsh -c 'echo hi'");
+  allowed("tcsh <<EOF\necho hi\nEOF");
+});
+
+test("a shell name anywhere on the heredoc line fails closed, as it already does for bash", () => {
+  // the guard does not resolve which word receives the heredoc (sudo csh, env X=1 tcsh, ssh host csh...): it blocks instead
+  blocked("cat bash <<EOF\nrm x\nEOF", "delete");
+  blocked("cat csh <<EOF\nrm x\nEOF", "delete");
 });
