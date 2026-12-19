@@ -20,7 +20,7 @@ const WRAPPERS = {
 };
 const RESERVED = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "case", "esac", "{", "}", "!", "coproc", "select"]);
 const OPT_ARGS = { watch: ["-n", "--interval"], parallel: ["-j", "--jobs", "-n", "-N", "-S", "-a", "--sshlogin", "--results", "--colsep", "-L", "-l", "--delimiter", "-d"], flock: ["-w", "--timeout", "-E", "--conflict-exit-code"] };
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh"]);
 const DELETERS = new Set(["rm", "rmdir", "unlink", "shred", "srm"]);
 const SAFE_WITH_SECRETS = new Set(["ls", "stat", "test", "[", "[["]);
 const READERS = new Set(["dd", "tar", "zip", "unzip", "7z", "7za", "jq", "yq", "openssl", "gpg", "rev", "paste", "cat", "tac", "nl", "bat", "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk", "less", "more",
@@ -59,9 +59,10 @@ export function lex(input) {
   let src = String(input ?? "");
   const subs = [];
   // heredocs: drop the body, but keep it as code to check when the line feeds a shell
+  // (fail-closed: a shell name anywhere on the line counts, so sudo csh, env tcsh or ssh host csh are covered)
   src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
     const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
-    if (/\b(ba|z|da|k|a)?sh\b|fish\b/.test(line)) subs.push(body);
+    if (/\b(ba|z|da|k|a|c|tc)?sh\b|fish\b/.test(line)) subs.push(body);
     else if (!q && !d.startsWith("\\")) subs.push(...heredocSubs(body)); // an unquoted delimiter still runs $( ) and backticks
     return "<< " + d + rest;
   });
