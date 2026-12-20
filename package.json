@@ -1,6 +1,6 @@
 {
-  "name": "opencode-guards",
-  "version": "0.1.0",
+  "name": "@mateopinto56-go/opencode-guards",
+  "version": "0.2.0",
   "description": "Configurable guard rails plugin for OpenCode: block deletes, force pushes and secret reads before a tool runs",
   "type": "module",
   "main": "src/index.js",
@@ -14,5 +14,15 @@
   ],
   "scripts": {
     "test": "node --test tests/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mateopinto56-go/opencode-guards.git"
+  },
+  "files": [
+    "src"
+  ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }
