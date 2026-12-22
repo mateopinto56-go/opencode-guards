@@ -37,7 +37,8 @@ test("everyday commands with a redirection still pass", () => {
     "tar -xf a.tar -C sub 2>/dev/null", "tar -cf a.tar src 2>&1", "echo hi >&2", "echo hi 1>&2", "cat < in.txt > out.txt", "sort <<< 'b a'", "bash <<< 'echo ok' 2>/dev/null", "diff <(ls a) <(ls b) 2>/dev/null",
     "command -v node >/dev/null 2>&1", "node app.js >| run.log", "exec 3<>pipe", "exec 3>&-", "2>/dev/null ls", "> empty.txt", "ls .env 2>/dev/null", "test -f .env 2>/dev/null && echo yes",
     "[ 2 -gt 1 ] && echo 2 > two.txt", "echo 2 > two.txt", "echo '2>&1'", 'echo "a <> b" \\> c', "cat <<EOF > out.txt\nhello\nEOF", "curl -s http://e 2>/dev/null > page.html", "while read l; do echo $l; done < in.txt",
-    "npm test > >(tee out.log) 2>&1", "python3 app.py &>/dev/null &", "cd sub 2>/dev/null && ls", "cp a.txt 2 2>/dev/null"]);
+    "npm test > >(tee out.log) 2>&1", "python3 app.py &>/dev/null &", "cd sub 2>/dev/null && ls", "cp a.txt 2 2>/dev/null",
+    "cd $X && echo hi >&2", "cd $X && ls 2>&1"]);
 });
 
 test("a here-string for a shell is checked wherever it stands", () => {
