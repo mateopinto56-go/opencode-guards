@@ -41,7 +41,7 @@ La ruta del `import` de abajo es relativa: ejecuta el fragmento desde la raíz d
 ```js
 import { evaluate } from "./src/rules.js";
 evaluate("bash", { command: "git push --force origin main" });
-// { block: true, rule: "force-push", reason: "force push to a protected branch is blocked" }
+// { block: true, rule: "force-push", reason: "force push is blocked (any remote, any branch, including --force-with-lease)" }
 ```
 
 ## Límites

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluate } from "../src/rules.js";
@@ -470,4 +470,13 @@ test("a shell name anywhere on the heredoc line fails closed, as it already does
   // the guard does not resolve which word receives the heredoc (sudo csh, env X=1 tcsh, ssh host csh...): it blocks instead
   blocked("cat bash <<EOF\nrm x\nEOF", "delete");
   blocked("cat csh <<EOF\nrm x\nEOF", "delete");
+});
+
+test("the README example shows what evaluate really returns", () => {
+  for (const file of ["README.md", "README.es.md"]) {
+    const text = readFileSync(new URL("../" + file, import.meta.url), "utf8");
+    const m = /evaluate\("bash", \{ command: "([^"]+)" \}\);\n\/\/ \{ block: true, rule: "([^"]+)", reason: "([^"]+)" \}/.exec(text);
+    assert.ok(m, file + ": example not found");
+    assert.deepEqual(bash(m[1]), { block: true, rule: m[2], reason: m[3] }, file);
+  }
 });
