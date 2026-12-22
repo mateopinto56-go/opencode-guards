@@ -34,6 +34,18 @@ test("substitutions and here-strings are followed in order, repeats included", (
   pass(["env -C .opencode bash <<< 'ls' > a.js", "bash <<< 'cd sub; make' > notes.txt", "echo $(cd sub && ls) > notes.txt"]);
 });
 
+test("a cd in another process does not hide the workdir nor the project folder", () => {
+  stop(["bash -c 'cd deep && npm test'; cp e ../opencode.json", "sh -c 'cd deep'; echo x > ../permit.json", "sh -c 'cd /tmp'; echo x > ../permit.json", "(cd deep; ls); echo x > ../permit.json", "nice cd deep; tee ../permit.json", "echo $(cd /tmp) > ../permit.json",
+    "bash <<< 'cd /tmp'; tee ../permit.json", "eval '>! cd deep'; tee ../../permit.json", "sh -c 'cd noexiste'; sh -c 'cd /tmp'; tee ../permit.json", "tee ../permit.json", "tar -xf a.tar -C ..", "cd ..; tee .opencode/a.js"], { workdir: "sub" });
+  stop(["tee opencode.json", "tee ./permit.json", "cd /tmp; tee " + join(cwd, "permit.json")], { workdir: "/tmp" });
+  assert.equal(rule("rm x", { workdir: "sub" }), "delete");
+  assert.equal(rule("cat ../.env", { workdir: "sub" }), "secrets");
+});
+
+test("everyday commands in a workdir still pass", () => {
+  pass(["npm test", "tar -xzf a.tgz -C out", "tar -xzf a.tgz -C sub", "unzip a.zip -d sub", "cp e a.js", "sh -c 'cd deep && make' > ../notes.txt", "cd deep && tee notes.txt"], { workdir: "sub" });
+});
+
 test("an inner command that ends in known folders does not stop what is harmless there", () => {
   pass(["eval '>! cd sub'; tee notes.txt", "eval 'cd sub 2>x'; tee ../notes.txt", "eval 'make >! log'; tee a.js", "eval '>! cd sub'; tar -xf a.tar -C out", "sh -c 'cd sub && make &> log'; cp e notes.txt"]);
 });

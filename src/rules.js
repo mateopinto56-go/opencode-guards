@@ -502,6 +502,12 @@ function checkString(str, x, depth = 0) {
   return null;
 }
 
+// the folders the "workdir" of a shell call may name, besides the project folder
+function workdirs(workdir, project) {
+  if (typeof workdir !== "string" || !workdir) return [];
+  return [resolved(resolve(project, workdir), project)].filter((d) => d !== project);
+}
+
 export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
   const x = new Ctx(cfg, ctx);
   const t = String(tool || "").toLowerCase();
@@ -516,8 +522,6 @@ export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
   if (typeof patchText === "string") {
     for (const m of patchText.matchAll(/^\s*\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm)) fields.push(m[1]);
   }
-  // the shell tool runs the command in workdir; x.reals stays in the project folder, so both are checked
-  if ((t === "bash" || t === "shell") && typeof input?.workdir === "string" && input.workdir) x.cwds = [resolved(resolve(x.cwd0, input.workdir), x.cwd0)];
   if (["read", "write", "edit", "multiedit", "patch", "apply_patch", "grep", "glob", "list"].includes(t)) {
     for (const p of fields) {
       if (x.secret(p)) return hit("secrets", `access to a secret file is blocked: ${p}`);
@@ -525,7 +529,14 @@ export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
     }
   }
   if (t === "bash" || t === "shell") {
-    return checkString(input?.command, x) ?? { block: false };
+    // the whole command from the project folder and again from the workdir, each on its own: neither can hide a folder of the other
+    const first = checkString(input?.command, x);
+    if (first) return first;
+    const extraProtected = x.protected.map((e) => resolve(x.cwd0, expand(e))); // what the project protects stays protected
+    for (const cwd of workdirs(input?.workdir, x.cwd0)) {
+      const v = checkString(input.command, new Ctx(cfg, { ...ctx, cwd, extraProtected }));
+      if (v) return v;
+    }
   }
   return { block: false };
 }
