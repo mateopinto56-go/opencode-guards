@@ -128,7 +128,7 @@ export function normalize(words, chdirs = []) {
       w = ["sh", "-c", cmdString !== undefined ? cmdString : rest.join(" ")];
       continue;
     }
-    if (base === "command" && w.slice(1).some((x) => x === "-v" || x === "-V")) return [];
+    if (base === "command" && /^-p?[vV]$/.test(w[1] === "-p" ? w[2] : w[1])) return []; // only looks the name up
     const withArg = WRAPPERS[base];
     let i = 1;
     while (i < w.length) {

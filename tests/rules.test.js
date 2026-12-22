@@ -526,3 +526,10 @@ test("bypass: >& file writes into the file", () => {
   blocked("echo x >& .env", "secrets");
   for (const c of ["ls >&2", "ls 2>&1", "ls >&-", "ls 2>&1 | head", "echo x >& out.log"]) allowed(c);
 });
+
+test("command -v is a lookup only when -v is an option of command", () => {
+  for (const c of ["command rm -v x", "command -p rm -v x", "command -- rm -V x"]) blocked(c, "delete");
+  blocked("command cat -v .env", "secrets");
+  blocked("command cp -v a opencode.json", "protected-path", { ...DEFAULT_CONFIG, protectedPaths: ["opencode.json"] });
+  for (const c of ["command -v rm", "command -V rm", "command -pv rm", "command -p -v rm", "command ls -v"]) allowed(c);
+});
