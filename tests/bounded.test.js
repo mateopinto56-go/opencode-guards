@@ -34,6 +34,13 @@ test("a workdir longer than any real path is stopped at once", () => {
   assert.equal(inTime("ls", { workdir: "a/".repeat(2048) }).block, false); // 4096 letters, the longest that is still read
 });
 
+test("many heredocs and shifts are answered in time", () => {
+  assert.equal(inTime("echo $((1<<2));\n".repeat(700)).block, false);
+  assert.equal(inTime(Array.from({ length: 300 }, (_, i) => `cat <<EOF > ${i}.txt\nit's ${i}\nEOF\n`).join("")).block, false);
+  assert.equal(inTime(Array.from({ length: 3000 }, (_, i) => `cat <<d${i}\n`).join("")).rule, "depth");
+  assert.equal(inTime("cat <<a; " + "((".repeat(20000)).rule, "depth");
+});
+
 test("long and nested everyday commands are not stopped", () => {
   const run = (command) => assert.equal(evaluate("bash", { command }).block, false, command.slice(0, 80));
   run("echo one 2>&1 >> build.log; ".repeat(700));

@@ -56,23 +56,134 @@ function heredocSubs(body) {
   return out;
 }
 
+// Heredocs: drop the body, but keep it as code to check when the line feeds a shell
+// (fail-closed: a shell name anywhere on the line counts, so sudo csh, env tcsh or ssh host csh are covered).
+// checkString reads them in more than one way: this loose pattern, and cutHeredocs, which goes line by line as a shell does.
+const FEEDS_SHELL = /\b(ba|z|da|k|a|c|tc)?sh\b|fish\b/;
+function cutByPattern(input) {
+  const subs = [];
+  const src = input.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
+    const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
+    if (FEEDS_SHELL.test(line)) subs.push(body);
+    else if (!q && !d.startsWith("\\")) subs.push(...heredocSubs(body)); // an unquoted delimiter still runs $( ) and backticks
+    return "<< " + d + rest;
+  });
+  return { src, subs };
+}
+
+// the word after "<<"
+function delimiter(s, from) {
+  const re = /(-?)[ \t]*(['"]?)(\w+)\2(?![^\s;&|<>()`])/y;
+  re.lastIndex = from;
+  const m = re.exec(s);
+  return m && { dash: !!m[1], quoted: !!m[2], word: m[3], end: re.lastIndex };
+}
+
+// Where the body that starts at "from" ends: at a line equal to the delimiter, after its tabs only with "<<-".
+function closing(s, from, { word, dash, quoted, inSub }) {
+  let start = from, joined = "";
+  for (let i = from; i <= s.length;) {
+    const nl = s.indexOf("\n", i), end = nl < 0 ? s.length : nl;
+    let line = s.slice(i, end), odd = false;
+    i = end + 1;
+    // without quotes, a line that ends in a backslash goes on in the next one
+    if (!quoted && nl >= 0) for (let k = line.length; line[k - 1] === "\\"; k--) odd = !odd;
+    if (odd) { joined += line.slice(0, -1); continue; }
+    line = joined + line;
+    if (dash) line = line.replace(/^\t+/g, "");
+    if (line === word) return { start, end };
+    if (inSub && line.startsWith(word + ")")) return { start, end: end - line.length + word.length }; // "EOF)" also closes in $( )
+    start = i; joined = "";
+  }
+  return null;
+}
+
+// Read the heredocs as a shell does. Returns null when that takes too much work.
+const live = (top) => !top || top === "(" || top === "$(" || top === "`";
+function cutHeredocs(s) {
+  const subs = [], stack = [], lost = new Set(), most = 1e7 + 200 * s.length;
+  let done = "", cur = "", kept = 0; // text ready, line being read, and first character not copied yet
+  let said = ""; // the line without its delimiters: "<<sh" is not a shell
+  let pending = [], cost = 0, rest = false;
+  let fresh = true; // a word would start here, so "#" would open a comment
+  const arithmetic = (open) => { const e = matchParen(s, open); cost += e - open; return s[e + 1] === ")"; }; // "((" may also be two subshells
+  const close = () => { fresh = stack.pop() === "("; };
+  for (let i = 0; i < s.length; i++) {
+    if (cost > most) return null;
+    const ch = s[i], next = s[i + 1], top = stack.at(-1);
+    if (top === "'") { if (ch === "'") stack.pop(); continue; }
+    if (ch === "\\" && top !== "#") { if (next !== "\n") fresh = false; i++; continue; }
+    if (top === "$'") { if (ch === "'") stack.pop(); continue; }
+    if (ch === "<" && next === "<" && top !== '"') {
+      if (s[i + 2] === "<") { i += 2; fresh = true; continue; }
+      const doc = delimiter(s, i + 2);
+      if (doc) {
+        cost += doc.end - i;
+        pending.push({ ...doc, real: live(top), inSub: top === "$(" });
+        if (!live(top)) { i++; continue; }
+        said += s.slice(kept, i) + " ";
+        cur += s.slice(kept, i) + "<< " + (/^\w+$/.test(doc.word) ? doc.word : "_");
+        kept = doc.end; i = doc.end - 1; fresh = false;
+        continue;
+      }
+    }
+    if (top === "#" && ch !== "\n") {
+      if (ch === "`" && stack.at(-2) === "`") { stack.pop(); close(); } // it also ends a comment inside backticks
+      continue;
+    }
+    if (ch === "\n" && top !== '"') {
+      if (top === "#") stack.pop();
+      fresh = true;
+      cur += s.slice(kept, i);
+      const shell = pending.length > 0 && FEEDS_SHELL.test(said + s.slice(kept, i));
+      let end = i;
+      for (const doc of pending) {
+        const key = [doc.dash, doc.quoted, doc.inSub, doc.word].join(), from = end + 1;
+        const at = lost.has(key) ? null : closing(s, from, doc);
+        if (!lost.has(key)) cost += (at ? at.end : s.length) - from;
+        if (cost > most) return null;
+        // without its delimiter the body is all that follows: those lines are still read as commands
+        if (!at) { lost.add(key); if (!doc.real || doc.quoted || rest) continue; rest = true; }
+        const body = s.slice(from, at ? Math.max(from, at.start - 1) : s.length);
+        if (at && shell) subs.push(body);
+        if (!doc.quoted) for (const sub of heredocSubs(body)) subs.push(sub);
+        if (at) end = at.end;
+      }
+      pending = [];
+      done += cur; cur = said = ""; kept = end;
+      if (end > i) i = end - 1;
+      continue;
+    }
+    const literal = top === '"' || (top === "{" && stack.at(-2) === '"'); // a single quote is an ordinary character here
+    if (ch === "$" && next === "'" && !literal) { stack.push("$'"); i++; fresh = false; continue; }
+    if (next === "(" && (ch === "$" || (top !== '"' && (ch === "<" || ch === ">")))) {
+      if (ch === "$" && s[i + 2] === "(" && arithmetic(i + 2)) { stack.push("a", "a"); i += 2; fresh = false; } else { stack.push("$("); i++; fresh = true; }
+      continue;
+    }
+    if (ch === "$" && (next === "{" || (next === "[" && top !== "["))) { stack.push(next); i++; fresh = false; continue; }
+    if (ch === "`") { if (top === "`") close(); else { stack.push("`"); fresh = true; } continue; }
+    if (ch === '"') { if (top === '"') stack.pop(); else stack.push('"'); fresh = false; continue; }
+    if (top === '"') continue;
+    if (ch === "'" && !literal) { stack.push("'"); fresh = false; continue; }
+    if (top === "{") { if (ch === "}") { stack.pop(); fresh = false; } continue; }
+    if (top === "[") { if (ch === "[") stack.push("["); else if (ch === "]") { stack.pop(); fresh = false; } continue; }
+    if (top === "a") { if (ch === "(") stack.push("a"); else if (ch === ")") { stack.pop(); fresh = false; } continue; }
+    if (ch === "(") { if (next === "(" && arithmetic(i + 1)) { stack.push("a", "a"); i++; } else stack.push("("); fresh = true; continue; }
+    if (ch === ")") { if (top === "(" || top === "$(") close(); else fresh = true; continue; }
+    if (ch === "#" && fresh) { stack.push("#"); continue; }
+    fresh = /[\s;&|<>]/.test(ch);
+  }
+  return { src: done + cur + s.slice(kept), subs, cost };
+}
+
 // Shells disagree on some redirections: "&>" is one operator in bash and zsh and two in a plain sh, and ">!" is one only in zsh.
 // The guard does not know which shell runs the command, so checkString checks every reading. "plain" splits at each sign and
 // keeps the descriptor as a word, as csh does.
 const MAIN_READING = { both: true, clobber: true };
 const OTHER_READINGS = [{ plain: true }, {}, { both: true }, { clobber: true }];
 
-export function lex(input, read = MAIN_READING) {
-  let src = String(input ?? "");
-  const subs = [];
-  // heredocs: drop the body, but keep it as code to check when the line feeds a shell
-  // (fail-closed: a shell name anywhere on the line counts, so sudo csh, env tcsh or ssh host csh are covered)
-  src = src.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (m, q, d, rest, body, off, whole) => {
-    const line = whole.slice(whole.lastIndexOf("\n", off - 1) + 1, off) + rest;
-    if (/\b(ba|z|da|k|a|c|tc)?sh\b|fish\b/.test(line)) subs.push(body);
-    else if (!q && !d.startsWith("\\")) subs.push(...heredocSubs(body)); // an unquoted delimiter still runs $( ) and backticks
-    return "<< " + d + rest;
-  });
+export function lex(input, read = MAIN_READING, cut = cutByPattern(String(input ?? ""))) {
+  const src = cut.src, subs = [...cut.subs];
   const segs = []; let cur = []; let word = ""; let has = false;
   let bare = true; // the word has no quote, escape or substitution so far
   const flushWord = () => { if (has) cur.push(word); word = ""; has = false; bare = true; };
@@ -492,15 +603,25 @@ function checkString(str, x, depth = 0) {
     if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
   }
-  const reads = (/[<>]/.test(str) ? [...OTHER_READINGS, MAIN_READING] : [MAIN_READING]).map((r) => lex(str, r));
-  // each distinct reading starts from the same folders, and what follows is checked from every folder one of them ends in
-  const from = x.at, ends = [], keys = reads.map((r) => JSON.stringify(r));
-  for (const [i, { subs, segs }] of reads.entries()) {
-    if (keys.includes(keys[i], i + 1)) continue;
-    x.at = from;
-    for (const s of subs) { const v = checkString(s, x, depth + 1); if (v) return v; x.reals = from[1]; }
-    for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
-    ends.push(x.at);
+  const text = String(str ?? ""), cuts = text.includes("<<") ? [cutHeredocs(text)] : [];
+  if (cuts.includes(null)) return TOO_MUCH;
+  cuts.unshift(cutByPattern(text));
+  // each distinct cut and reading starts from the same folders, and what follows is checked from every folder one of them ends in
+  const from = x.at, ends = [], done = new Set();
+  for (const cut of cuts) {
+    x.work += (cut.cost ?? 0) / 50;
+    const id = JSON.stringify([cut.src, cut.subs]);
+    if (done.has(id)) continue;
+    done.add(id);
+    const reads = (/[<>]/.test(cut.src) ? [...OTHER_READINGS, MAIN_READING] : [MAIN_READING]).map((r) => lex(cut.src, r, cut));
+    const keys = reads.map((r) => JSON.stringify(r));
+    for (const [i, { subs, segs }] of reads.entries()) {
+      if (keys.includes(keys[i], i + 1)) continue;
+      x.at = from;
+      for (const s of subs) { const v = checkString(s, x, depth + 1); if (v) return v; x.reals = from[1]; }
+      for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
+      ends.push(x.at);
+    }
   }
   x.at = [uniq(ends.flatMap((e) => e[0])), uniq(ends.flatMap((e) => e[1])), ends.some((e) => e[2])];
   if (x.cwds.length + x.reals.length > MAX_FOLDERS) return TOO_MUCH;

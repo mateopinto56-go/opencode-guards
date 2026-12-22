@@ -1,0 +1,37 @@
+// What a shell runs after, around or inside a heredoc. The commands are text for evaluate(): none of them runs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
+
+const run = (command, blockDelete) => evaluate("bash", { command }, { ...DEFAULT_CONFIG, blockDelete }).block;
+const both = (list, want) => assert.deepEqual([true, false].flatMap((bd) => list.filter((c) => run(c, bd) !== want)), []);
+const pass = (list) => both(list, false);
+const stop = (list) => both(list, true);
+const HIT = "touch opencode.json";
+const after = (list) => { stop(list.map((c) => `${c}\n${HIT}`)); pass(list.map((c) => `${c}\nls`)); };
+
+test("a heredoc closes at the exact delimiter line, after tabs only with <<-", () => {
+  after(["cat <<EOF\n  EOF\nit's\nEOF", "cat <<EOF\nx\n  EOF\nit's\nEOF", "cat <<EOF\nx\n\tEOF\nit's\nEOF", "cat <<-EOF\n\tit's\n\tEOF", "cat <<-EOF\nx\n  EOF\nit's\n\tEOF",
+    "cat <<'EOF'\nx\n EOF\nit's\nEOF", "cat <<EOF\na\\\nEOF\nit's\nEOF", "cat <<EOF\nEOF", "cat <<EOF\n\nEOF"]);
+  stop([`cat <<EOF\nEOF\n${HIT}\nEOF`, `cat <<-EOF\n\tEOF\n${HIT}\n\tEOF`, `sh -c "cat <<EOF\nx\n  EOF\nit's\nEOF\n${HIT}"`]);
+});
+
+test("several heredocs in one line, and one inside a substitution", () => {
+  after(["cat <<A <<B\nit's\nA\nit's\nB", "cat <<A; cat <<-'B'\nit's\nA\n\tit's\n\tB", "echo \"$(cat <<EOF\nit's\nEOF\n)\"", "echo \"$(cat <<EOF\nit's\nEOF)\"", "(cat <<EOF)\nit's\nEOF", "echo `cat <<EOF\nx\n EOF\nit's\nEOF\n`"]);
+});
+
+test("a heredoc body is checked when something runs it", () => {
+  stop([`bash <<EOF\n${HIT}\nEOF`, `bash -s \\\n<<EOF\n${HIT}\nEOF`, `cat <<EOF | sh\n${HIT}\nEOF`, `bash <<EOF\necho '$(${HIT})'\nEOF`, `cat <<EOF\nx\n  EOF\nit's $(${HIT})\nEOF`,
+    `cat <<EOF\nx\n  EOF\nit's \`${HIT}\`\nEOF`, `cat <<NOPE\nit's $(${HIT})`, `cat <<NOPE\n${HIT}`]);
+  pass([`cat <<sh\n${HIT}\nsh`, `cat <<'EOF'\nit's $(${HIT})\nEOF`, `cat <<EOF\nit's \\$(${HIT})\nEOF`]);
+});
+
+test("<< inside quotes opens nothing", () => {
+  stop([`echo "<<EOF"\n${HIT}\nEOF`, `echo '<<EOF'\n${HIT}\nEOF`]);
+});
+
+test("everyday heredocs still pass", () => {
+  pass(["git commit -m \"$(cat <<'EOF'\nfix: don't rm -rf x (see `a`)\n\n1) it's \"fine\"\nEOF\n)\"", "cat <<EOF > a.md\nit's rm x\nEOF\ncat <<EOF > b.md\nrm y (\nEOF", "x=$(cat <<EOF\nrm x\nEOF\n)",
+    "for f in a; do cat <<EOF\nrm $f\nEOF\ndone", "bash <<'EOF'\nset -e\nnpm test\nEOF", "python3 <<'EOF'\nprint(1 << 4)\nEOF", "cat <<EOF | grep a\nrm x\nEOF", "cat <<'EOF'\nuse <<X\nrm x\nEOF",
+    "cat <<EOF\n$(date) it's `pwd`\nEOF", "cat <<-EOF\n\trm x\n\tEOF\nls", "cat <<A <<B\na\nA\nb\nB\nls", "psql <<SQL\nselect 1;\nSQL", "bash <<< 'echo ok'", "echo \"it's\" $'a\\'b' # don't\ncat <<EOF\nrm x\nEOF"]);
+});
