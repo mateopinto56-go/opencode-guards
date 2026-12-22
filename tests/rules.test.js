@@ -520,3 +520,9 @@ test("a permit whose expires is not a number is rejected and left in place", () 
     assert.ok(existsSync(f));
   }
 });
+
+test("bypass: >& file writes into the file", () => {
+  for (const c of ["echo x >& opencode.json", "echo x >&opencode.json", "ls 2>& opencode.json"]) blocked(c, "protected-path");
+  blocked("echo x >& .env", "secrets");
+  for (const c of ["ls >&2", "ls 2>&1", "ls >&-", "ls 2>&1 | head", "echo x >& out.log"]) allowed(c);
+});
