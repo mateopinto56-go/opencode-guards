@@ -29,6 +29,8 @@ const WRITERS = new Set(["tee", "cp", "mv", "touch", "truncate", "install", "ln"
 const INTERPRETERS = new Set(["python", "python2", "python3", "node", "nodejs", "perl", "ruby", "php", "deno", "bun"]);
 const CODE_DELETE = /(os\.(remove|unlink|rmdir|removedirs)|shutil\.rmtree|\.unlink\(|rmSync|rmdirSync|unlinkSync|fs\.(rm|unlink|rmdir)\b|\bunlink\s*\(|File\.delete|FileUtils\.rm|rm_rf|(^|[\s"'`;|&(])rm\s)/;
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// git global options that take their value as a separate word
+const GIT_VALUE_OPTS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--attr-source"];
 
 function matchParen(s, open) {
   let depth = 0;
@@ -302,7 +304,7 @@ function permitReachesProtected(cmd, args, x, depth) {
   }
   if (cmd === "git") {
     let i = 0; const dirs = [];
-    while (i < args.length && args[i].startsWith("-")) { if (args[i] === "-C") dirs.push(args[i + 1]); i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].includes(args[i]) ? 2 : 1; }
+    while (i < args.length && args[i].startsWith("-")) { if (args[i] === "-C") dirs.push(args[i + 1]); i += GIT_VALUE_OPTS.includes(args[i]) ? 2 : 1; }
     const sub = args[i], rest = args.slice(i + 1);
     if (sub !== "rm" && sub !== "clean") return false;
     if (sub === "clean" && rest.some((a) => a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return false;
@@ -381,7 +383,7 @@ function checkCmd(w, x, depth) {
   let gitSub = null;
   if (cmd === "git") {
     let i = 0;
-    while (i < args.length && args[i].startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].includes(args[i]) ? 2 : 1;
+    while (i < args.length && args[i].startsWith("-")) i += GIT_VALUE_OPTS.includes(args[i]) ? 2 : 1;
     const sub = args[i]; const rest = args.slice(i + 1); gitSub = sub;
     if (sub === "push") {
       // git accepts any unambiguous prefix of a long option (--dele, --mirro, --force-w, --prun)

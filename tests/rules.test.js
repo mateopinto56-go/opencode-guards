@@ -542,3 +542,8 @@ test("a cd that does not move the shell does not hide a protected path", () => {
   blocked("(cd /tmp); mv conf old", "protected-path", undefined, ctx);
   for (const c of ["cd /tmp && echo x > notes.json", "(cd /tmp); tee notes.json"]) allowed(c, undefined, ctx);
 });
+
+test("git global options with a separate value do not hide a forced push", () => {
+  for (const command of ["git --attr-source HEAD push --force", "git --config-env a.b=HOME push -f"])
+    assert.equal(evaluate("bash", { command }).rule, "force-push", command);
+});

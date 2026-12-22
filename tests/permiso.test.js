@@ -61,3 +61,7 @@ test("a delete permit still works for ordinary cleanups", async () => {
 test("a delete permit does not reach a protected path through rsync", async () => {
   assert.deepEqual(await run("delete", "rsync -a --remove-source-files ./ /tmp/b/", ["opencode.json"]), { blocked: true, used: false });
 });
+
+test("a delete permit does not reach a protected path through git global options", async () => {
+  assert.deepEqual(await run("delete", "git --attr-source HEAD rm -r .opencode", ["opencode.json"]), { blocked: true, used: false });
+});
