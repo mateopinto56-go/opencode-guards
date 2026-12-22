@@ -39,3 +39,8 @@ test("everyday commands with a redirection still pass", () => {
     "[ 2 -gt 1 ] && echo 2 > two.txt", "echo 2 > two.txt", "echo '2>&1'", 'echo "a <> b" \\> c', "cat <<EOF > out.txt\nhello\nEOF", "curl -s http://e 2>/dev/null > page.html", "while read l; do echo $l; done < in.txt",
     "npm test > >(tee out.log) 2>&1", "python3 app.py &>/dev/null &", "cd sub 2>/dev/null && ls", "cp a.txt 2 2>/dev/null"]);
 });
+
+test("a here-string for a shell is checked wherever it stands", () => {
+  stop(["bash <<< 'cat .env'", "bash 2>/dev/null <<< 'cat .env'", "2>/dev/null bash <<< 'cat .env'", "<<< 'cat .env' bash", "<<<'cat .env' >out sh -s", "sudo <<< 'cat .env' sh", "env -C sub <<< 'tee ../permit.json' sh"]);
+  pass(["<<< 'cat .env' wc -c", "<<< 'ls' bash", "2>/dev/null bash <<< 'echo ok'"]);
+});

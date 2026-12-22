@@ -241,7 +241,7 @@ class Ctx {
 const hit = (rule, reason) => ({ block: true, rule, reason });
 
 function checkArgv(argv, x, depth) {
-  const words = [];
+  const words = [], hereStrings = [];
   for (let i = 0; i < argv.length; i++) {
     const w = argv[i];
     if (/^[<>]+\|?$/.test(w)) {
@@ -251,7 +251,7 @@ function checkArgv(argv, x, depth) {
           if (x.prot(target)) return hit("protected-path", `redirect into a protected path: ${target}`);
           if (x.secret(target)) return hit("secrets", `redirect into a secret file: ${target}`);
         } else if (w === "<" && x.secret(target)) return hit("secrets", `reading a secret file: ${target}`);
-        else if (w === "<<<") { const sh = normalize(argv.slice(0, i)); if (sh.length && SHELLS.has(basename(sh[0]))) { const real = x.real, v = checkString(target, x, depth + 1); x.real = real; if (v) return v; } }
+        else if (w === "<<<") hereStrings.push(target);
         i++;
       }
       continue;
@@ -262,6 +262,12 @@ function checkArgv(argv, x, depth) {
   const w = normalize(words, chdirs);
   if (!w.length) return null;
   const real = x.real;
+  const fed = () => {
+    if (SHELLS.has(basename(w[0]))) for (const s of hereStrings) { const from = x.real, v = checkString(s, x, depth + 1); x.real = from; if (v) return v; }
+    return null;
+  };
+  const early = fed();
+  if (early) return early;
   if (!chdirs.length) {
     const v = checkCmd(w, x, depth);
     // only a cd run by this shell moves it: not one behind env, nice or sudo, nor one inside "sh -c"
@@ -271,7 +277,7 @@ function checkArgv(argv, x, depth) {
   }
   const saved = [x.cwd, x.cwdUnknown];
   for (const d of chdirs) x.chdir(d);
-  try { return checkCmd(w, x, depth); } finally { [x.cwd, x.cwdUnknown] = saved; x.real = real; }
+  try { return fed() ?? checkCmd(w, x, depth); } finally { [x.cwd, x.cwdUnknown] = saved; x.real = real; }
 }
 
 // The helpers below only run while a delete permit is being checked: could this command reach a protected path?
