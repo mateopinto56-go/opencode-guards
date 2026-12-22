@@ -32,7 +32,7 @@ The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/ind
 
 ## Configuration
 
-Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use. `expires` is a number: Unix time in milliseconds.
+Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want. Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use. `expires` is a number: Unix time in milliseconds.
 
 ## Example
 

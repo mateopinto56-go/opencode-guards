@@ -511,6 +511,11 @@ test("an invalid config is reported with the file and the key", async () => {
   await hookWithConfig(new URL("../examples/guards.config.example.json", import.meta.url).pathname);
 });
 
+test("the example config keeps every default protection", () => {
+  const example = JSON.parse(readFileSync(new URL("../examples/guards.config.example.json", import.meta.url), "utf8"));
+  for (const key of ["secretPatterns", "protectedPaths"]) assert.deepEqual(DEFAULT_CONFIG[key].filter((e) => !example[key].includes(e)), [], key);
+});
+
 test("a permit whose expires is not a number is rejected and left in place", () => {
   const f = join(mkdtempSync(join(tmpdir(), "g-")), "permit.json");
   const later = Date.now() + 60000;
