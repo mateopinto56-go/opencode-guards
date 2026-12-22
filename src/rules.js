@@ -71,12 +71,27 @@ function cutByPattern(input) {
   return { src, subs };
 }
 
-// the word after "<<"
+// The word after "<<", without its quotes and backslashes: one of them anywhere in the word and the body is not expanded.
 function delimiter(s, from) {
-  const re = /(-?)[ \t]*(['"]?)(\w+)\2(?![^\s;&|<>()`])/y;
-  re.lastIndex = from;
-  const m = re.exec(s);
-  return m && { dash: !!m[1], quoted: !!m[2], word: m[3], end: re.lastIndex };
+  let i = from, word = "", quoted = false, quote = "";
+  const dash = s[i] === "-";
+  if (dash) i++;
+  for (; s[i] === " " || s[i] === "\t" || (s[i] === "\\" && s[i + 1] === "\n"); i++) if (s[i] === "\\") i++;
+  for (; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\\" && s[i + 1] === "\n" && quote !== "'") { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = "";
+      else word += quote === '"' && ch === "\\" && /["\\$`]/.test(s[i + 1] ?? "") ? s[++i] : ch;
+      continue;
+    }
+    if (/[ \t\n;&|<>()`]/.test(ch)) break; // not "\r": it is part of the word, here and in the closing line
+    if (ch === "'" || ch === '"') { quote = ch; quoted = true; continue; }
+    if (ch === "\\") { word += s[++i] ?? ""; quoted = true; continue; }
+    if (ch === "$" && /['"]/.test(s[i + 1] ?? "")) continue;
+    word += ch;
+  }
+  return word || quoted ? { dash, quoted, word, end: Math.min(i, s.length) } : null;
 }
 
 // Where the body that starts at "from" ends: at a line equal to the delimiter, after its tabs only with "<<-".
@@ -91,7 +106,7 @@ function closing(s, from, { word, dash, quoted, inSub }) {
     if (odd) { joined += line.slice(0, -1); continue; }
     line = joined + line;
     if (dash) line = line.replace(/^\t+/g, "");
-    if (line === word) return { start, end };
+    if (line === word || (nl < 0 && line + "\r" === word)) return { start, end };
     if (inSub && line.startsWith(word + ")")) return { start, end: end - line.length + word.length }; // "EOF)" also closes in $( )
     start = i; joined = "";
   }

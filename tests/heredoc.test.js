@@ -16,6 +16,12 @@ test("a heredoc closes at the exact delimiter line, after tabs only with <<-", (
   stop([`cat <<EOF\nEOF\n${HIT}\nEOF`, `cat <<-EOF\n\tEOF\n${HIT}\n\tEOF`, `sh -c "cat <<EOF\nx\n  EOF\nit's\nEOF\n${HIT}"`]);
 });
 
+test("the delimiter is a whole word, with quotes in any part of it", () => {
+  after(["cat <<EOF\"\"\nit's\nEOF", "cat <<\\EOF\nit's\nEOF", "cat <<'E F'\nit's\nE F", "cat <<EOF-1\nit's\nEOF-1", "cat <<E'O'F\nit's\nEOF", "cat <<\"E\"OF\nit's\nEOF", "cat <<'EOF'x\nit's\nEOFx",
+    "cat <<\"E\\\"F\"\nit's\nE\"F", "cat << \\\n'E.F' > a\nit's\nE.F", "cat <<''\nit's\n", "cat <<EOF\r\nit's\r\nEOF\r", "echo `cat <<\\EOF\nit's\nEOF\n`"]);
+  stop([`cat <<EOF-1\nx\nEOF-1\n${HIT}\nEOF`, `cat <<'EOF'x\nx\nEOFx\n${HIT}\nEOF`, `cat <<EOF-1\nit's $(${HIT})\nEOF-1`, `bash <<'E F'\n${HIT}\nE F`]);
+});
+
 test("several heredocs in one line, and one inside a substitution", () => {
   after(["cat <<A <<B\nit's\nA\nit's\nB", "cat <<A; cat <<-'B'\nit's\nA\n\tit's\n\tB", "echo \"$(cat <<EOF\nit's\nEOF\n)\"", "echo \"$(cat <<EOF\nit's\nEOF)\"", "(cat <<EOF)\nit's\nEOF", "echo `cat <<EOF\nx\n EOF\nit's\nEOF\n`"]);
 });
