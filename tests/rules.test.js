@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate } from "../src/rules.js";
+import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
 import { consumePermit } from "../src/permit.js";
 import plugin, { selfProtected } from "../src/index.js";
 
@@ -470,4 +470,96 @@ test("a shell name anywhere on the heredoc line fails closed, as it already does
   // the guard does not resolve which word receives the heredoc (sudo csh, env X=1 tcsh, ssh host csh...): it blocks instead
   blocked("cat bash <<EOF\nrm x\nEOF", "delete");
   blocked("cat csh <<EOF\nrm x\nEOF", "delete");
+});
+
+test("the README example shows what evaluate really returns", () => {
+  for (const file of ["README.md", "README.es.md"]) {
+    const text = readFileSync(new URL("../" + file, import.meta.url), "utf8");
+    const m = /evaluate\("bash", \{ command: "([^"]+)" \}\);\n\/\/ \{ block: true, rule: "([^"]+)", reason: "([^"]+)" \}/.exec(text);
+    assert.ok(m, file + ": example not found");
+    assert.deepEqual(bash(m[1]), { block: true, rule: m[2], reason: m[3] }, file);
+  }
+});
+
+test("the config has no option that nothing reads", () => {
+  const example = JSON.parse(readFileSync(new URL("../examples/guards.config.example.json", import.meta.url), "utf8"));
+  assert.ok(!("protectedBranches" in DEFAULT_CONFIG));
+  for (const key of Object.keys(example)) assert.ok(key in DEFAULT_CONFIG, "unknown option in the example: " + key);
+});
+
+const hookWithConfig = async (file) => {
+  const hooks = await plugin.server({ directory: process.cwd() });
+  process.env.OPENCODE_GUARDS_CONFIG = file;
+  try { await hooks["tool.execute.before"]({ tool: "bash" }, { args: { command: "ls" } }); }
+  finally { delete process.env.OPENCODE_GUARDS_CONFIG; }
+};
+
+test("a missing config file is an error, not a silent fallback", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "g-")), "strict.jsno");
+  await assert.rejects(hookWithConfig(file), (e) => e.message.startsWith("[guards] config file not found") && e.message.includes(file));
+});
+
+test("an invalid config is reported with the file and the key", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "g-"));
+  const cases = [["{bad", ""], ["[1,2]", ""], ['{"secretPatterns":["("]}', "secretPatterns"], ['{"secretPatterns":"x"}', "secretPatterns"],
+    ['{"secretPatterns":null}', "secretPatterns"], ['{"protectedPaths":"/etc/"}', "protectedPaths"], ['{"blockDelete":"no"}', "blockDelete"]];
+  for (const [i, [text, key]] of cases.entries()) {
+    const file = join(dir, i + ".json");
+    writeFileSync(file, text);
+    await assert.rejects(hookWithConfig(file), (e) => e.message.startsWith(`[guards] invalid config ${file}:`) && e.message.includes(key), text);
+  }
+  await hookWithConfig(new URL("../examples/guards.config.example.json", import.meta.url).pathname);
+});
+
+test("a permit whose expires is not a number is rejected and left in place", () => {
+  const f = join(mkdtempSync(join(tmpdir(), "g-")), "permit.json");
+  const later = Date.now() + 60000;
+  for (const expires of [String(later), [later], null]) {
+    writeFileSync(f, JSON.stringify({ rule: "delete", expires }));
+    assert.equal(consumePermit(f, "delete"), false, JSON.stringify(expires));
+    assert.ok(existsSync(f));
+  }
+});
+
+test("bypass: >& file writes into the file", () => {
+  for (const c of ["echo x >& opencode.json", "echo x >&opencode.json", "ls 2>& opencode.json"]) blocked(c, "protected-path");
+  blocked("echo x >& .env", "secrets");
+  for (const c of ["ls >&2", "ls 2>&1", "ls >&-", "ls 2>&1 | head", "echo x >& out.log"]) allowed(c);
+});
+
+test("command -v is a lookup only when -v is an option of command", () => {
+  for (const c of ["command rm -v x", "command -p rm -v x", "command -- rm -V x"]) blocked(c, "delete");
+  blocked("command cat -v .env", "secrets");
+  blocked("command cp -v a opencode.json", "protected-path", { ...DEFAULT_CONFIG, protectedPaths: ["opencode.json"] });
+  for (const c of ["command -v rm", "command -V rm", "command -pv rm", "command -p -v rm", "command ls -v"]) allowed(c);
+});
+
+test("a cd that does not move the shell does not hide a protected path", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "guards-cd-"));
+  const ctx = { cwd, extraProtected: [join(cwd, "permit.json"), join(cwd, "conf", "a.json")] };
+  for (const c of ["(cd /tmp); tee permit.json", "env cd /tmp && echo x > permit.json", "sh -c 'cd /tmp'; tee permit.json", "nice cd /tmp; cp a permit.json", "(cd /tmp); rm -rf conf"])
+    assert.equal(bash(c, undefined, ctx).block, true, c);
+  blocked("(cd /tmp); mv conf old", "protected-path", undefined, ctx);
+  for (const c of ["cd /tmp && echo x > notes.json", "(cd /tmp); tee notes.json"]) allowed(c, undefined, ctx);
+});
+
+test("git global options with a separate value do not hide a forced push", () => {
+  for (const command of ["git --attr-source HEAD push --force", "git --config-env a.b=HOME push -f"])
+    assert.equal(evaluate("bash", { command }).rule, "force-push", command);
+});
+
+test("a second cd is followed from the folder the shell is really in", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "guards-cd2-"));
+  const ctx = { cwd, extraProtected: [join(cwd, "conf", "a.json"), join(cwd, "permit.json")] };
+  const cfg = { ...DEFAULT_CONFIG, protectedPaths: [] };
+  for (const cd of ["env cd out", "nice cd out", "sh -c 'cd out'", "echo $(cd out)"])
+    for (const c of ["cd conf && echo x > a.json", "cd conf; tee a.json", "env -C conf tee a.json", "tar -xf a.tar"]) blocked(`${cd}; ${c}`, "protected-path", cfg, ctx);
+  for (const c of ["cd out && tar -xf a.tar", "command cd out && tar -xf a.tar", "sh -c 'cd out && tar -xf a.tar'", "eval 'cd out'; tar -xf a.tar", "env cd conf; tee notes.json"]) allowed(c, cfg, ctx);
+});
+
+test("a cd in a here-string stays in that shell, and one after time does not", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "guards-cd3-"));
+  const ctx = { cwd, extraProtected: [join(cwd, "permit.json")] };
+  for (const c of ["cd out; zsh <<< 'cd /tmp'; tee ../permit.json", "time cd out; env cd /tmp; tee ../permit.json"]) blocked(c, "protected-path", undefined, ctx);
+  for (const c of ["zsh <<< 'cd /tmp'; tee notes.json", "time cd out; tee notes.json"]) allowed(c, undefined, ctx);
 });

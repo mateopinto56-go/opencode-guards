@@ -1,10 +1,6 @@
 {
   "blockDelete": true,
   "deleteAlternative": "safe-trash",
-  "protectedBranches": [
-    "main",
-    "release"
-  ],
   "secretPatterns": [
     "(^|/)\\.env($|\\.)",
     "\\.pem$"

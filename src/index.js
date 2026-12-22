@@ -10,8 +10,25 @@ const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 
 function loadConfig() {
   const file = process.env.OPENCODE_GUARDS_CONFIG;
-  if (file && existsSync(file)) return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(file, "utf8")) };
-  return DEFAULT_CONFIG;
+  if (!file) return DEFAULT_CONFIG;
+  if (!existsSync(file)) throw new Error(`[guards] config file not found: ${file}`);
+  return { ...DEFAULT_CONFIG, ...readConfig(file) };
+}
+
+function readConfig(file) {
+  const bad = (what) => { throw new Error(`[guards] invalid config ${file}: ${what}`); };
+  let cfg;
+  try { cfg = JSON.parse(readFileSync(file, "utf8")); } catch (e) { bad(`not valid JSON (${e.message})`); }
+  if (cfg === null || typeof cfg !== "object" || Array.isArray(cfg)) bad("not a JSON object");
+  for (const key of ["secretPatterns", "protectedPaths"]) {
+    if (key in cfg && !(Array.isArray(cfg[key]) && cfg[key].every((v) => typeof v === "string"))) bad(`${key} must be a list of strings`);
+  }
+  for (const p of cfg.secretPatterns ?? []) {
+    try { new RegExp(p, "i"); } catch { bad(`secretPatterns has an invalid pattern: ${JSON.stringify(p)}`); }
+  }
+  if ("blockDelete" in cfg && typeof cfg.blockDelete !== "boolean") bad("blockDelete must be true or false");
+  if ("deleteAlternative" in cfg && typeof cfg.deleteAlternative !== "string") bad("deleteAlternative must be a string");
+  return cfg;
 }
 
 // The agent must not be able to grant itself a permit, edit the rules or rewrite the plugin.
@@ -24,9 +41,10 @@ export default {
   async server(v1) {
     return {
       "tool.execute.before": async (input, output) => {
-        const verdict = evaluate(input.tool, output?.args, loadConfig(), { cwd: v1?.directory, extraProtected: selfProtected() });
+        const check = (allow) => evaluate(input.tool, output?.args, loadConfig(), { cwd: v1?.directory, extraProtected: selfProtected(), allow });
+        const verdict = check();
         if (!verdict.block) return;
-        if (verdict.rule !== "protected-path" && consumePermit(process.env.OPENCODE_GUARDS_PERMIT, verdict.rule)) return;
+        if (verdict.rule !== "protected-path" && !check(verdict.rule).block && consumePermit(process.env.OPENCODE_GUARDS_PERMIT, verdict.rule)) return;
         throw new Error(`[guards] ${verdict.reason}`);
       },
     };

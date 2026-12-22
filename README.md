@@ -19,6 +19,8 @@ git clone <this repo>
 
 Add the plugin path to your OpenCode config (see `examples/opencode.example.json`). Requires Node 20+, no other dependencies.
 
+In `examples/opencode.example.json`, `./path/to/opencode-guards` is a placeholder: replace it with the folder where you cloned this repository.
+
 Releases are also published to GitHub Packages. The registry asks you to log in even for public packages: use your GitHub username and a personal access token (classic) with `read:packages` as the password ([GitHub docs](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry)).
 
 ```sh
@@ -30,14 +32,16 @@ The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/ind
 
 ## Configuration
 
-Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use.
+Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use. `expires` is a number: Unix time in milliseconds.
 
 ## Example
+
+The import path below is relative: run the snippet from the root of the cloned repository.
 
 ```js
 import { evaluate } from "./src/rules.js";
 evaluate("bash", { command: "git push --force origin main" });
-// { block: true, rule: "force-push", reason: "force push to a protected branch is blocked" }
+// { block: true, rule: "force-push", reason: "force push is blocked (any remote, any branch, including --force-with-lease)" }
 ```
 
 ## Limits

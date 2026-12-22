@@ -6,7 +6,7 @@ export function consumePermit(file, rule, now = Date.now()) {
   if (!file || !existsSync(file)) return false;
   try {
     const p = JSON.parse(readFileSync(file, "utf8"));
-    if (p.rule !== rule || !(p.expires > now)) return false;
+    if (p.rule !== rule || !Number.isFinite(p.expires) || !(p.expires > now)) return false;
     renameSync(file, file + ".used-" + now);
     return true;
   } catch {
