@@ -28,6 +28,12 @@ test("the folders of several inner commands add up", () => {
   assert.equal(rule(Array.from({ length: 40 }, (_, i) => `eval '>! cd a${i}'`).join("; ")), "depth"); // too many to follow
 });
 
+test("substitutions and here-strings are followed in order, repeats included", () => {
+  stop(["echo $(cd sub) $(cd sub); tee ../../permit.json", "echo $(cd sub) $(cd sub) 2>x; tee ../../permit.json", "echo `cd sub` \"$(cd sub)\" > ../../permit.json"]);
+  stop(["bash <<< 'cd .opencode' > a.js", "bash <<< 'cd .opencode' > a.js <<< 'cd ../sub'", "env -C sub bash -c 'tee ../../permit.json' <<< 'cd deep'", "env -C sub <<< 'tee ../permit.json' bash", "env -C sub bash -c 'tee ../permit.json' <<< 'cd /tmp'"]);
+  pass(["env -C .opencode bash <<< 'ls' > a.js", "bash <<< 'cd sub; make' > notes.txt", "echo $(cd sub && ls) > notes.txt"]);
+});
+
 test("an inner command that ends in known folders does not stop what is harmless there", () => {
   pass(["eval '>! cd sub'; tee notes.txt", "eval 'cd sub 2>x'; tee ../notes.txt", "eval 'make >! log'; tee a.js", "eval '>! cd sub'; tar -xf a.tar -C out", "sh -c 'cd sub && make &> log'; cp e notes.txt"]);
 });

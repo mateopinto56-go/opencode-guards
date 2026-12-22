@@ -248,33 +248,34 @@ const MAX_FOLDERS = 32; // readings that disagree on a cd can double the folders
 function checkArgv(argv, x, depth) {
   x.work += argv.length;
   if (x.work > x.limit) return TOO_MUCH;
-  const words = [], hereStrings = [];
+  const words = [], redirections = [], hereStrings = [];
   for (let i = 0; i < argv.length; i++) {
     const w = argv[i];
-    if (/^[<>]+\|?$/.test(w)) {
-      const target = argv[i + 1];
-      if (target !== undefined) {
-        if (w.includes(">")) {
-          if (x.prot(target)) return hit("protected-path", `redirect into a protected path: ${target}`);
-          if (x.secret(target)) return hit("secrets", `redirect into a secret file: ${target}`);
-        } else if (w === "<" && x.secret(target)) return hit("secrets", `reading a secret file: ${target}`);
-        else if (w === "<<<") hereStrings.push(target);
-        i++;
-      }
-      continue;
-    }
-    words.push(w);
+    if (!/^[<>]+\|?$/.test(w)) words.push(w);
+    else if (argv[i + 1] !== undefined) (w === "<<<" ? hereStrings : redirections).push([w, argv[++i]]);
   }
+  const badTarget = () => {
+    x.work += redirections.length;
+    for (const [op, target] of redirections) {
+      if (op.includes(">")) {
+        if (x.prot(target)) return hit("protected-path", `redirect into a protected path: ${target}`);
+        if (x.secret(target)) return hit("secrets", `redirect into a secret file: ${target}`);
+      } else if (op === "<" && x.secret(target)) return hit("secrets", `reading a secret file: ${target}`);
+    }
+    return null;
+  };
+  const bad = badTarget();
+  if (bad) return bad;
   const chdirs = [];
   const w = normalize(words, chdirs);
   if (!w.length) return null;
-  const reals = x.reals;
-  const fed = () => {
-    if (SHELLS.has(basename(w[0]))) for (const s of hereStrings) { const from = x.reals, v = checkString(s, x, depth + 1); x.reals = from; if (v) return v; }
-    return null;
-  };
-  const early = fed();
-  if (early) return early;
+  const reals = x.reals, feeds = SHELLS.has(basename(w[0])) ? hereStrings : [];
+  for (const [, s] of feeds) {
+    let v = checkString(s, x, depth + 1);
+    x.reals = reals;
+    v ??= badTarget(); // its cd counts for the redirections too, as for any path that comes later
+    if (v) return v;
+  }
   if (!chdirs.length) {
     const v = checkCmd(w, x, depth);
     // only a cd run by this shell moves it: not one behind env, nice or sudo, nor one inside "sh -c"
@@ -284,7 +285,12 @@ function checkArgv(argv, x, depth) {
   }
   const saved = x.at;
   for (const d of chdirs) x.chdir(d);
-  try { return fed() ?? checkCmd(w, x, depth); } finally { x.at = saved; }
+  const moved = x.at;
+  try {
+    for (const [, s] of feeds) { const v = checkString(s, x, depth + 1); if (v) return v; x.reals = moved[1]; }
+    x.at = moved; // the command itself runs before any cd of its here-string
+    return checkCmd(w, x, depth);
+  } finally { x.at = saved; }
 }
 
 // The helpers below only run while a delete permit is being checked: could this command reach a protected path?
@@ -481,13 +487,12 @@ function checkString(str, x, depth = 0) {
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
   }
   const reads = (/[<>]/.test(str) ? [...OTHER_READINGS, MAIN_READING] : [MAIN_READING]).map((r) => lex(str, r));
-  const reals = x.reals;
-  for (const s of new Set(reads.flatMap((r) => r.subs))) { const v = checkString(s, x, depth + 1); if (v) return v; x.reals = reals; }
   // each distinct reading starts from the same folders, and what follows is checked from every folder one of them ends in
-  const from = x.at, ends = [], keys = reads.map((r) => JSON.stringify(r.segs));
-  for (const [i, { segs }] of reads.entries()) {
+  const from = x.at, ends = [], keys = reads.map((r) => JSON.stringify(r));
+  for (const [i, { subs, segs }] of reads.entries()) {
     if (keys.includes(keys[i], i + 1)) continue;
     x.at = from;
+    for (const s of subs) { const v = checkString(s, x, depth + 1); if (v) return v; x.reals = from[1]; }
     for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
     ends.push(x.at);
   }
