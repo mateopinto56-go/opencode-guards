@@ -14,7 +14,7 @@ Una persona puede permitir una acción bloqueada creando un permiso de un solo u
 ## Instalación
 
 ```sh
-git clone <este repositorio>
+git clone https://github.com/mateopinto56-go/opencode-guards.git
 ```
 
 Añade la ruta del plugin a tu configuración de OpenCode (ver `examples/opencode.example.json`). Requiere Node 20+, sin otras dependencias.
@@ -25,7 +25,7 @@ Cada versión se publica también en GitHub Packages. El registro pide iniciar s
 
 ```sh
 npm login --scope=@mateopinto56-go --auth-type=legacy --registry=https://npm.pkg.github.com
-npm install @mateopinto56-go/opencode-guards
+npm install --@mateopinto56-go:registry=https://npm.pkg.github.com @mateopinto56-go/opencode-guards
 ```
 
 La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`.

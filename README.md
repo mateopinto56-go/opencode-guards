@@ -14,7 +14,7 @@ A human can allow one blocked action by creating a one-use, expiring permit file
 ## Install
 
 ```sh
-git clone <this repo>
+git clone https://github.com/mateopinto56-go/opencode-guards.git
 ```
 
 Add the plugin path to your OpenCode config (see `examples/opencode.example.json`). Requires Node 20+, no other dependencies.
@@ -25,7 +25,7 @@ Releases are also published to GitHub Packages. The registry asks you to log in 
 
 ```sh
 npm login --scope=@mateopinto56-go --auth-type=legacy --registry=https://npm.pkg.github.com
-npm install @mateopinto56-go/opencode-guards
+npm install --@mateopinto56-go:registry=https://npm.pkg.github.com @mateopinto56-go/opencode-guards
 ```
 
 The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`.
