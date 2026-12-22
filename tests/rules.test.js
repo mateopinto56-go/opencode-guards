@@ -510,3 +510,13 @@ test("an invalid config is reported with the file and the key", async () => {
   }
   await hookWithConfig(new URL("../examples/guards.config.example.json", import.meta.url).pathname);
 });
+
+test("a permit whose expires is not a number is rejected and left in place", () => {
+  const f = join(mkdtempSync(join(tmpdir(), "g-")), "permit.json");
+  const later = Date.now() + 60000;
+  for (const expires of [String(later), [later], null]) {
+    writeFileSync(f, JSON.stringify({ rule: "delete", expires }));
+    assert.equal(consumePermit(f, "delete"), false, JSON.stringify(expires));
+    assert.ok(existsSync(f));
+  }
+});
