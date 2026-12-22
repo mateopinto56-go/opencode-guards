@@ -1,7 +1,7 @@
 // Rule evaluation. It parses shell commands with a small quote-aware lexer; it is a pattern-based safety net, not a sandbox.
-import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 
 export const DEFAULT_CONFIG = {
   blockDelete: true,
@@ -522,6 +522,52 @@ function workdirs(workdir, project) {
   return uniq(starts.flatMap((d) => [walk(workdir, d), resolved(resolve(d, workdir), d)])).filter((d) => d !== project);
 }
 
+// The strict check stops a cp or mv that names a protected path or a folder above one, even when nothing protected changes.
+// That answer is lifted only if every piece of the command is one of the few forms below: a single command, short options from
+// the list, then plain paths. Never add an "ignore the rest" case: a quote, a redirection, a variable, a wildcard, another
+// option or a second command must keep the strict answer.
+function plainPath(word) {
+  const names = word.split("/");
+  if (names.length > 1 && names.at(-1) === "") names.pop();
+  const first = names[0];
+  if (["", ".", "..", "~"].includes(first)) names.shift();
+  if (first === "." || first === "..") while (names[0] === "..") names.shift();
+  // no ".." after a name: through a link it is not the folder it looks like
+  return names.every((n) => /^\.?\w[\w.-]*$/.test(n) && !n.endsWith("."));
+}
+function plainCommand(command) {
+  if (typeof command !== "string" || !/^[\w.\/~ -]+$/.test(command)) return null;
+  const [cmd, ...args] = command.split(" ").filter(Boolean);
+  if (cmd !== "cp" && cmd !== "mv") return null;
+  const option = cmd === "cp" ? /^-[finpv]+$/ : /^-[finv]+$/;
+  while (args.length && option.test(args[0])) args.shift();
+  return args.length > 1 && args.every(plainPath) ? { cmd, args } : null;
+}
+// Would this plain command leave every protected path as it is? It looks at the place where each file lands.
+function landsClear(input, x) {
+  const plain = plainCommand(input.command);
+  // another field, such as a working directory, may change what the command does
+  if (!plain || Object.keys(input).some((k) => input[k] !== undefined && !["command", "description", "timeout"].includes(k))) return false;
+  const { cmd, args } = plain;
+  if (args.some((a) => x.secret(a))) return false;
+  const here = resolved(".", x.cwd0), at = (p) => resolve(here, expand(p));
+  const targets = x.protected.flatMap((e) => [x.cwd0, here].flatMap((d) => [resolved(e, d), resolve(d, expand(e))])).map((t) => t.toLowerCase());
+  const under = (p, dir) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+  // clear: not a link, not above, below or equal to a protected path, and without the name of one
+  const clear = (p) => {
+    const s = lstatSync(p, { throwIfNoEntry: false });
+    if (s && !s.isDirectory() && !(s.isFile() && s.nlink === 1)) return false;
+    return [p, resolved(p, here)].map((r) => r.toLowerCase()).every((r) => !targets.some((t) => under(r, t) || under(t, r) || basename(r) === basename(t)));
+  };
+  try {
+    const dest = at(args.at(-1)), sources = args.slice(0, -1);
+    if (sources.some((a) => ["", "~", ".", ".."].includes(basename(a)))) return false;
+    if (cmd === "mv" && !sources.every((a) => clear(at(a)))) return false;
+    if (!statSync(dest, { throwIfNoEntry: false })?.isDirectory()) return clear(dest);
+    return sources.every((a) => clear(join(dest, basename(a))));
+  } catch { return false; }
+}
+
 export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
   seen.clear();
   const x = new Ctx(cfg, ctx);
@@ -546,7 +592,7 @@ export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
   if (t === "bash" || t === "shell") {
     // the whole command from the project folder and again from the workdir, each on its own: neither can hide a folder of the other
     const first = checkString(input?.command, x);
-    if (first) return first;
+    if (first && !(first.rule === "protected-path" && landsClear(input, x))) return first;
     // no system in use takes a longer path, and walking one takes time that grows with the square of its length
     if (typeof input?.workdir === "string" && input.workdir.length > 4096) return TOO_MUCH;
     const extraProtected = x.protected.map((e) => resolve(x.cwd0, expand(e))); // what the project protects stays protected
