@@ -1,7 +1,7 @@
 // A relative path is checked from every folder the shell may be in. The commands are text for evaluate(): none of them runs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
@@ -65,6 +65,15 @@ test("a workdir is read from the process folder and from the project, links befo
 
 test("everyday commands in a workdir still pass", () => {
   pass(["npm test", "tar -xzf a.tgz -C out", "tar -xzf a.tgz -C sub", "unzip a.zip -d sub", "cp e a.js", "sh -c 'cd deep && make' > ../notes.txt", "cd deep && tee notes.txt"], { workdir: "sub" });
+});
+
+test("what a path pointed to is forgotten when the command ends", () => {
+  const link = join(cwd, "current");
+  symlinkSync(join(cwd, "sub"), link);
+  pass(["tee current/a.js"]);
+  renameSync(link, link + "-old");
+  symlinkSync(join(cwd, ".opencode"), link);
+  stop(["tee current/a.js"]);
 });
 
 test("an inner command that ends in known folders does not stop what is harmless there", () => {

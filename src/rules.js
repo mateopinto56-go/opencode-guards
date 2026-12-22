@@ -188,19 +188,19 @@ export function normalize(words, chdirs = []) {
 }
 
 function expand(p) { return p === "~" || p.startsWith("~/") ? homedir() + p.slice(1) : p; }
+const seen = new Map(); // absolute path -> real path; evaluate() empties it each time, because links can change between two commands
 function resolved(p, cwd) {
   const abs = resolve(cwd, expand(p));
-  let probe = abs; const tail = [];
-  for (;;) {
-    try { const real = realpathSync(probe); return tail.length ? resolve(real, ...tail.reverse()) : real; } catch {
-      const up = dirname(probe); if (up === probe) return abs;
-      tail.push(basename(probe)); probe = up;
+  let probe = abs, real = seen.get(abs); const tail = [];
+  while (real === undefined) {
+    try { real = realpathSync(probe); } catch {
+      const up = dirname(probe); if (up === probe) { real = probe; break; }
+      tail.push(basename(probe)); probe = up; real = seen.get(up);
     }
   }
-}
-function underAny(p, list, cwd, bases = [cwd]) {
-  const rp = resolved(p, cwd);
-  return list.some((entry) => bases.some((b) => { const e = resolved(entry, b); return rp === e || rp.startsWith(e + sep); }));
+  seen.set(probe, real);
+  if (tail.length) seen.set(abs, real = resolve(real, ...tail.reverse()));
+  return real;
 }
 const uniq = (list) => [...new Set(list)];
 function parts(arg) { return [arg, ...arg.split(/[=@:,]/).filter(Boolean)]; }
@@ -227,12 +227,19 @@ class Ctx {
       return code.includes(e) || rs.some((r) => code.includes(r)) || (this.cwdUnknown && !e.startsWith("/")) || (b.length >= 4 && (b.includes(".") || b.length >= 8) && code.includes(b));
     });
   }
-  containsProt(a) { if (!this.protected.length || !a) return false; return this.bases().some((d) => { const r = resolved(a, d); return this.protected.some((e) => this.bases().some((b) => resolved(e, b).startsWith(r + sep))); }); }
+  // the protected paths as seen from every folder of bases(); kept until a folder changes
+  targets() {
+    const at = this.bases(), key = at.join("\0");
+    if (this.targetsAt !== key) { this.targetsAt = key; this.targetList = uniq(this.protected.flatMap((e) => at.map((b) => resolved(e, b)))); }
+    return this.targetList;
+  }
+  containsProt(a) { if (!this.protected.length || !a) return false; const targets = this.targets(); return this.bases().some((d) => { const r = resolved(a, d); return targets.some((t) => t.startsWith(r + sep)); }); }
   // a cd in a subshell or behind a wrapper does not move the shell: a relative path is checked from every folder it could be in
   bases() { return uniq([this.cwd0, ...this.cwds, ...this.reals]); }
   prot(a) {
     if (!this.protected.length) return false;
-    return parts(a).some((x) => x.length > 0 && ((this.cwdUnknown && !x.startsWith("/") && !x.startsWith("~")) || this.bases().some((d) => underAny(x, this.protected, d, this.bases()))));
+    const at = this.bases(), targets = this.targets();
+    return parts(a).some((x) => x.length > 0 && ((this.cwdUnknown && !x.startsWith("/") && !x.startsWith("~")) || at.some((d) => { const r = resolved(x, d); return targets.some((t) => r === t || r.startsWith(t + sep)); })));
   }
   chdir(target) {
     if (target === undefined) { this.cwds = this.reals = [homedir()]; return; }
@@ -310,7 +317,6 @@ function nameMatches(pattern, name, dotfiles) {
   }
   try { return new RegExp("^" + re + "$", "i").test(name); } catch { return true; }
 }
-const protectedTargets = (x) => x.protected.flatMap((e) => x.bases().map((b) => resolved(e, b)));
 // a wildcard matching the protected path, a folder above it or something inside it
 function globReaches(arg, x, dotfiles) {
   if (!/[*?[{]/.test(arg)) return false;
@@ -319,7 +325,7 @@ function globReaches(arg, x, dotfiles) {
     const k = segs.findIndex((s) => /[*?[]/.test(s));
     if (k < 0) return x.prot(alt) || x.containsProt(alt);
     const want = [...resolved(segs.slice(0, k).join(sep) || sep, cwd).split(sep), ...segs.slice(k)].filter(Boolean);
-    return protectedTargets(x).some((t) => {
+    return x.targets().some((t) => {
       const have = t.split(sep).filter(Boolean);
       return want.slice(0, have.length).every((s, i) => nameMatches(s, have[i], dotfiles));
     });
@@ -328,7 +334,7 @@ function globReaches(arg, x, dotfiles) {
 // protected paths that exist below a folder
 function existingBelow(dir, x) {
   const ds = uniq([...x.cwds, ...x.reals]).map((c) => (resolved(dir, c) + sep).toLowerCase());
-  return protectedTargets(x).filter((t) => ds.some((d) => t.toLowerCase().startsWith(d)) && existsSync(t));
+  return x.targets().filter((t) => ds.some((d) => t.toLowerCase().startsWith(d)) && existsSync(t));
 }
 function execDeletes(args, x, depth) {
   const saved = [x.allow, x.c.blockDelete];
@@ -517,6 +523,7 @@ function workdirs(workdir, project) {
 }
 
 export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
+  seen.clear();
   const x = new Ctx(cfg, ctx);
   const t = String(tool || "").toLowerCase();
   const fields = [input?.filePath, input?.file_path, input?.path, input?.file, input?.include, input?.glob, t === "glob" ? input?.pattern : undefined].filter((v) => typeof v === "string" && v);
