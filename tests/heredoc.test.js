@@ -20,6 +20,8 @@ test("the delimiter is a whole word, with quotes in any part of it", () => {
   after(["cat <<EOF\"\"\nit's\nEOF", "cat <<\\EOF\nit's\nEOF", "cat <<'E F'\nit's\nE F", "cat <<EOF-1\nit's\nEOF-1", "cat <<E'O'F\nit's\nEOF", "cat <<\"E\"OF\nit's\nEOF", "cat <<'EOF'x\nit's\nEOFx",
     "cat <<\"E\\\"F\"\nit's\nE\"F", "cat << \\\n'E.F' > a\nit's\nE.F", "cat <<''\nit's\n", "cat <<EOF\r\nit's\r\nEOF\r", "echo `cat <<\\EOF\nit's\nEOF\n`"]);
   stop([`cat <<EOF-1\nx\nEOF-1\n${HIT}\nEOF`, `cat <<'EOF'x\nx\nEOFx\n${HIT}\nEOF`, `cat <<EOF-1\nit's $(${HIT})\nEOF-1`, `bash <<'E F'\n${HIT}\nE F`]);
+  after(["cat <<$'EOF'\nit's\nEOF"]);
+  stop([`echo $'a\\'b'\nbash <<\\EOF\n  EOF\n${HIT}\nEOF`]);
 });
 
 test("several heredocs in one line, and one inside a substitution", () => {
@@ -57,6 +59,7 @@ test("<< inside quotes opens nothing", () => {
 
 test("a cd that only one way of reading heredocs sees still counts", () => {
   stop(["eval '# <<EOF\ncd .opencode\nEOF'; tee a.js", "eval 'echo $((1<<n))\ncd .opencode\nn'; tee a.js"]);
+  stop(["eval 'cat <<\\EOF\ncd .opencode\nEOF'; tee a.js", "eval 'ls\ncd sub\n# <<EOF\ncd .opencode\nEOF'; tee a.js"]);
   pass(["eval '# <<EOF\ncd sub\nEOF'; tee a.js"]);
 });
 
