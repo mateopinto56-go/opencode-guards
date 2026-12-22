@@ -498,3 +498,15 @@ test("a missing config file is an error, not a silent fallback", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "g-")), "strict.jsno");
   await assert.rejects(hookWithConfig(file), (e) => e.message.startsWith("[guards] config file not found") && e.message.includes(file));
 });
+
+test("an invalid config is reported with the file and the key", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "g-"));
+  const cases = [["{bad", ""], ["[1,2]", ""], ['{"secretPatterns":["("]}', "secretPatterns"], ['{"secretPatterns":"x"}', "secretPatterns"],
+    ['{"secretPatterns":null}', "secretPatterns"], ['{"protectedPaths":"/etc/"}', "protectedPaths"], ['{"blockDelete":"no"}', "blockDelete"]];
+  for (const [i, [text, key]] of cases.entries()) {
+    const file = join(dir, i + ".json");
+    writeFileSync(file, text);
+    await assert.rejects(hookWithConfig(file), (e) => e.message.startsWith(`[guards] invalid config ${file}:`) && e.message.includes(key), text);
+  }
+  await hookWithConfig(new URL("../examples/guards.config.example.json", import.meta.url).pathname);
+});
