@@ -491,6 +491,8 @@ export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
   if (typeof patchText === "string") {
     for (const m of patchText.matchAll(/^\s*\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm)) fields.push(m[1]);
   }
+  // the shell tool runs the command in workdir; x.real stays in the project folder, so both are checked
+  if ((t === "bash" || t === "shell") && typeof input?.workdir === "string" && input.workdir) x.cwd = resolved(resolve(x.cwd, input.workdir), x.cwd);
   if (["read", "write", "edit", "multiedit", "patch", "apply_patch", "grep", "glob", "list"].includes(t)) {
     for (const p of fields) {
       if (x.secret(p)) return hit("secrets", `access to a secret file is blocked: ${p}`);

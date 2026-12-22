@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
 
@@ -43,4 +43,13 @@ test("everyday commands with a redirection still pass", () => {
 test("a here-string for a shell is checked wherever it stands", () => {
   stop(["bash <<< 'cat .env'", "bash 2>/dev/null <<< 'cat .env'", "2>/dev/null bash <<< 'cat .env'", "<<< 'cat .env' bash", "<<<'cat .env' >out sh -s", "sudo <<< 'cat .env' sh", "env -C sub <<< 'tee ../permit.json' sh"]);
   pass(["<<< 'cat .env' wc -c", "<<< 'ls' bash", "2>/dev/null bash <<< 'echo ok'"]);
+});
+
+test("relative paths are checked from the workdir of the call and from the project folder", () => {
+  stop(["tee a.js", "cp e a.js", "echo x > a.js", "2>/dev/null tee a.js"], { workdir: ".opencode" });
+  stop(["tee ../permit.json", "cd ..; tee permit.json", "tee permit.json"], { workdir: "sub" });
+  stop(["tee permit.json"], { workdir: cwd });
+  stop(["tar -xf a.tar", "tee opencode.json"], { workdir: "~/.config/opencode".replace("~", homedir()) });
+  pass(["ls", "npm test", "tee notes.txt", "cp e a.js", "echo x > ../notes.txt"], { workdir: "sub" });
+  pass(["tee a.js"], { workdir: "" });
 });
