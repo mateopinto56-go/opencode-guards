@@ -261,7 +261,7 @@ function nameMatches(pattern, name, dotfiles) {
     if (t === "*") re += ".*";
     else if (t === "?") re += ".";
     else if (t.length > 1) re += t.replace(/^\[!/, "[^");
-    else re += t.replace(/[.+^${}()|[\]\\]/, "\\$&");
+    else re += t.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
   try { return new RegExp("^" + re + "$", "i").test(name); } catch { return true; }
 }
