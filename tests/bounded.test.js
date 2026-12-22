@@ -1,0 +1,41 @@
+// A guard that takes minutes is a broken guard. The commands are text for evaluate(): none of them runs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { evaluate } from "../src/rules.js";
+
+const RULES = new URL("../src/rules.js", import.meta.url).href;
+// in a child process, so that a slow answer fails the test instead of hanging the suite
+function inTime(command) {
+  const code = `import(${JSON.stringify(RULES)}).then((m) => console.log(JSON.stringify(m.evaluate("bash", { command: process.argv[1] }))))`;
+  const r = spawnSync(process.execPath, ["-e", code, command], { encoding: "utf8", timeout: 10000 });
+  assert.equal(r.status, 0, `no answer in 10 seconds: ${command.slice(0, 80)} ${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
+const quote = (s) => `"${s.replace(/[\\"]/g, "\\$&")}"`;
+const nest = (core, wrap) => { let s = core; for (let i = 1; i <= 8; i++) s = wrap(quote(s), i); return s; };
+
+test("nested shells with redirections at every level are answered in time", () => {
+  const shell = (s) => `sh -c ${s} &>z >!y 2>x`;
+  assert.equal(inTime(nest("ls", shell)).block, false);
+  assert.equal(inTime(nest("cat .env", shell)).rule, "secrets");
+  assert.equal(inTime(nest("cat .env", (s) => `bash 2>x >! y <<< ${s}`)).rule, "secrets");
+  inTime(nest("ls", (s, i) => `eval ${s} ${i}>x${i} >! y${i} &>z${i}`));
+});
+
+test("a command that would take too much work is stopped", () => {
+  assert.equal(inTime("find . -exec ".repeat(40) + "ls \\;").rule, "depth");
+});
+
+test("long and nested everyday commands are not stopped", () => {
+  const run = (command) => assert.equal(evaluate("bash", { command }).block, false, command.slice(0, 80));
+  run("echo one 2>&1 >> build.log; ".repeat(700));
+  run("echo $(date) ".repeat(1500));
+  run(`cat <<'EOF' > notes.txt\n${"some text > with < signs & more\n".repeat(3000)}EOF`);
+  run("find . -name '*.js' -exec sh -c 'node --check \"$1\" 2>/dev/null || echo bad' _ {} \\;");
+});
+
+test("an inner string seen before still moves the shell", () => {
+  for (const command of ["eval 'cd .opencode' 2>x; tee a.js", "eval 'cd .opencode' &>z; eval 'cd ..' >! y; eval 'cd .opencode'; tee a.js"])
+    assert.equal(evaluate("bash", { command }).rule, "protected-path", command);
+});

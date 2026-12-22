@@ -215,6 +215,7 @@ class Ctx {
     if (this.allow === "delete") this.c.blockDelete = false;
     this.secrets = this.c.secretPatterns.map((p) => new RegExp(p, "i"));
     this.protected = [...this.c.protectedPaths, ...(ctx.extraProtected || [])];
+    this.checked = new Map(); this.work = 0; this.limit = 0; // see checkString
   }
   secret(a) { return this.allow !== "secrets" && parts(a).some((x) => this.secrets.some((r) => r.test(x))); }
   codeTouchesProtected(code) {
@@ -239,8 +240,11 @@ class Ctx {
   }
 }
 const hit = (rule, reason) => ({ block: true, rule, reason });
+const TOO_MUCH = hit("depth", "the command can be read in too many ways to inspect it");
 
 function checkArgv(argv, x, depth) {
+  x.work += argv.length;
+  if (x.work > x.limit) return TOO_MUCH;
   const words = [], hereStrings = [];
   for (let i = 0; i < argv.length; i++) {
     const w = argv[i];
@@ -460,6 +464,15 @@ function checkCmd(w, x, depth) {
 
 function checkString(str, x, depth = 0) {
   if (depth > 8 && x.allow !== "depth") return hit("depth", "command nesting is too deep to inspect");
+  // several readings of one command often hold the same inner string: from the same folder its answer is the same
+  const key = JSON.stringify([depth, x.cwd, x.real, x.cwdUnknown, x.allow, x.c.blockDelete, str]);
+  const end = x.checked.get(key);
+  if (end) { [x.cwd, x.real, x.cwdUnknown] = end; return null; }
+  // the work allowed grows with the command, far above what one with a single reading needs
+  const size = String(str ?? "").length;
+  if (depth === 0) x.limit = 200000 + 40 * size;
+  x.work += size + 20;
+  if (x.work > x.limit) return TOO_MUCH;
   if (/(<<|\|)\s*(?:(?:sudo|env|nohup|time)\s+)*(?:\S*\/)?(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/.test(str) || /\b(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b[^|;&\n]*<</.test(str)) {
     if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
@@ -474,6 +487,7 @@ function checkString(str, x, depth = 0) {
     [x.cwd, x.real, x.cwdUnknown] = from;
     for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
   }
+  x.checked.set(key, [x.cwd, x.real, x.cwdUnknown]);
   return null;
 }
 
