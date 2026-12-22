@@ -8,9 +8,9 @@ import { evaluate } from "../src/rules.js";
 
 const RULES = new URL("../src/rules.js", import.meta.url).href;
 // in a child process, so that a slow answer fails the test instead of hanging the suite
-function inTime(command) {
-  const code = `import(${JSON.stringify(RULES)}).then((m) => console.log(JSON.stringify(m.evaluate("bash", { command: process.argv[1] }))))`;
-  const r = spawnSync(process.execPath, ["-e", code, command], { encoding: "utf8", timeout: 10000 });
+function inTime(command, input = {}) {
+  const code = `import(${JSON.stringify(RULES)}).then((m) => console.log(JSON.stringify(m.evaluate("bash", { command: process.argv[1], ...JSON.parse(process.argv[2]) }))))`;
+  const r = spawnSync(process.execPath, ["-e", code, command, JSON.stringify(input)], { encoding: "utf8", timeout: 10000 });
   assert.equal(r.status, 0, `no answer in 10 seconds: ${command.slice(0, 80)} ${r.stderr}`);
   return JSON.parse(r.stdout);
 }
@@ -27,6 +27,11 @@ test("nested shells with redirections at every level are answered in time", () =
 
 test("a command that would take too much work is stopped", () => {
   assert.equal(inTime("find . -exec ".repeat(40) + "ls \\;").rule, "depth");
+});
+
+test("a workdir longer than any real path is stopped at once", () => {
+  for (const workdir of ["a/".repeat(50000), "/" + "packages/".repeat(11000)]) assert.equal(inTime("ls", { workdir }).rule, "depth");
+  assert.equal(inTime("ls", { workdir: "a/".repeat(2048) }).block, false); // 4096 letters, the longest that is still read
 });
 
 test("long and nested everyday commands are not stopped", () => {

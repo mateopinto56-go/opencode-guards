@@ -547,6 +547,8 @@ export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
     // the whole command from the project folder and again from the workdir, each on its own: neither can hide a folder of the other
     const first = checkString(input?.command, x);
     if (first) return first;
+    // no system in use takes a longer path, and walking one takes time that grows with the square of its length
+    if (typeof input?.workdir === "string" && input.workdir.length > 4096) return TOO_MUCH;
     const extraProtected = x.protected.map((e) => resolve(x.cwd0, expand(e))); // what the project protects stays protected
     for (const cwd of workdirs(input?.workdir, x.cwd0)) {
       const v = checkString(input.command, new Ctx(cfg, { ...ctx, cwd, extraProtected }));
