@@ -303,13 +303,14 @@ function permitReachesProtected(cmd, args, x, depth) {
     return roots.some((r) => globReaches(r, x) || (x.containsProt(r) && (!plain || existingBelow(r, x).some((t) => statSync(t).isDirectory() || nameMatches(plain[1], basename(t), true)))));
   }
   if (cmd === "git") {
-    let i = 0; const dirs = [];
-    while (i < args.length && args[i].startsWith("-")) { if (args[i] === "-C") dirs.push(args[i + 1]); i += GIT_VALUE_OPTS.includes(args[i]) ? 2 : 1; }
+    let i = 0, tree; const dirs = [];
+    while (i < args.length && args[i].startsWith("-")) { if (args[i] === "-C") dirs.push(args[i + 1]); const t = /^--work-tree(?:=(.*))?$/.exec(args[i]); if (t) tree = t[1] ?? args[i + 1]; i += GIT_VALUE_OPTS.includes(args[i]) ? 2 : 1; }
     const sub = args[i], rest = args.slice(i + 1);
     if (sub !== "rm" && sub !== "clean") return false;
     if (sub === "clean" && rest.some((a) => a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return false;
     const saved = [x.cwd, x.cwdUnknown];
     for (const d of dirs) x.chdir(d);
+    if (tree !== undefined) x.chdir(tree);
     try {
       const paths = rest.filter((a, j) => !a.startsWith("-") && !["-e", "--exclude"].includes(rest[j - 1]));
       if (paths.some((a) => a.startsWith(":") || x.prot(a) || globReaches(a, x, true))) return true;

@@ -65,3 +65,10 @@ test("a delete permit does not reach a protected path through rsync", async () =
 test("a delete permit does not reach a protected path through git global options", async () => {
   assert.deepEqual(await run("delete", "git --attr-source HEAD rm -r .opencode", ["opencode.json"]), { blocked: true, used: false });
 });
+
+test("a delete permit does not reach a protected path through git --work-tree", async () => {
+  for (const command of ["git -C build --work-tree ../.opencode clean -fdx", "git -C build --work-tree=../.opencode clean -fdx", "git --work-tree .opencode clean -fd",
+    "git --work-tree=.opencode rm -r .", "git --work-tree ~/.config/opencode clean -fdx", "git --git-dir x --work-tree .opencode clean -f"])
+    assert.deepEqual(await run("delete", command, ["opencode.json", ".opencode/", "build/"]), { blocked: true, used: false }, command);
+  assert.deepEqual(await run("delete", "git --work-tree build clean -fdx", ["opencode.json", ".opencode/", "build/"]), { blocked: false, used: true });
+});
