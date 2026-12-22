@@ -1,7 +1,7 @@
 // A relative path is checked from every folder the shell may be in. The commands are text for evaluate(): none of them runs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
@@ -40,6 +40,27 @@ test("a cd in another process does not hide the workdir nor the project folder",
   stop(["tee opencode.json", "tee ./permit.json", "cd /tmp; tee " + join(cwd, "permit.json")], { workdir: "/tmp" });
   assert.equal(rule("rm x", { workdir: "sub" }), "delete");
   assert.equal(rule("cat ../.env", { workdir: "sub" }), "secrets");
+});
+
+test("a workdir is read from the process folder and from the project, links before ..", () => {
+  // other/link -> app/sub, so other/link/.. is app and not other
+  mkdirSync(join(root, "other/app"), { recursive: true });
+  symlinkSync(join(cwd, "sub"), join(root, "other/link"));
+  symlinkSync(join(cwd, "sub"), join(root, "link"));
+  const other = { ...ctx, cwd: join(root, "other") }; // a project that does not hold the protected file
+  const at = (command, workdir) => evaluate("bash", { command, workdir }, DEFAULT_CONFIG, other).block;
+  assert.equal(at("tee permit.json"), false);
+  for (const workdir of ["link/..", root + "/other/link/..", "../link/..", "./link/../", "link/../sub/.."]) assert.equal(at("tee permit.json", workdir), true, workdir);
+  for (const workdir of ["link", "link/.", "link/deep/.."]) assert.equal(at("tee ../permit.json", workdir), true, workdir);
+  for (const workdir of ["app", "link/../..", "noexiste"]) assert.equal(at("tee permit.json", workdir), false, workdir);
+  const before = process.cwd();
+  process.chdir(cwd);
+  try {
+    assert.equal(at("tee ../permit.json", "sub"), true);
+    assert.equal(at("tee permit.json", "."), true);
+    assert.equal(at("tee ../permit.json", "../other/link"), true);
+    assert.equal(at("tee notes.txt", "sub"), false);
+  } finally { process.chdir(before); }
 });
 
 test("everyday commands in a workdir still pass", () => {

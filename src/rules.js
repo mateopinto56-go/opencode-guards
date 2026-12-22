@@ -1,5 +1,5 @@
 // Rule evaluation. It parses shell commands with a small quote-aware lexer; it is a pattern-based safety net, not a sandbox.
-import { basename, dirname, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, realpathSync, statSync } from "node:fs";
 
@@ -502,10 +502,18 @@ function checkString(str, x, depth = 0) {
   return null;
 }
 
-// the folders the "workdir" of a shell call may name, besides the project folder
+// a path as the system walks it: a link is followed before the ".." that comes after it
+function walk(path, from) {
+  let at = isAbsolute(path) ? resolve(sep) : resolved(from, from);
+  for (const part of path.split(sep)) at = part === ".." ? dirname(at) : resolved(resolve(at, part), at);
+  return at;
+}
+// The folders the "workdir" of a shell call may name, besides the project folder. OpenCode 1.2 hands it as it is to the system, which
+// starts at the folder of the process; later versions resolve it from the project first.
 function workdirs(workdir, project) {
   if (typeof workdir !== "string" || !workdir) return [];
-  return [resolved(resolve(project, workdir), project)].filter((d) => d !== project);
+  const starts = isAbsolute(workdir) ? [project] : [process.cwd(), project];
+  return uniq(starts.flatMap((d) => [walk(workdir, d), resolved(resolve(d, workdir), d)])).filter((d) => d !== project);
 }
 
 export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
