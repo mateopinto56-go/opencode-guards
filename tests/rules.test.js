@@ -533,3 +533,12 @@ test("command -v is a lookup only when -v is an option of command", () => {
   blocked("command cp -v a opencode.json", "protected-path", { ...DEFAULT_CONFIG, protectedPaths: ["opencode.json"] });
   for (const c of ["command -v rm", "command -V rm", "command -pv rm", "command -p -v rm", "command ls -v"]) allowed(c);
 });
+
+test("a cd that does not move the shell does not hide a protected path", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "guards-cd-"));
+  const ctx = { cwd, extraProtected: [join(cwd, "permit.json"), join(cwd, "conf", "a.json")] };
+  for (const c of ["(cd /tmp); tee permit.json", "env cd /tmp && echo x > permit.json", "sh -c 'cd /tmp'; tee permit.json", "nice cd /tmp; cp a permit.json", "(cd /tmp); rm -rf conf"])
+    assert.equal(bash(c, undefined, ctx).block, true, c);
+  blocked("(cd /tmp); mv conf old", "protected-path", undefined, ctx);
+  for (const c of ["cd /tmp && echo x > notes.json", "(cd /tmp); tee notes.json"]) allowed(c, undefined, ctx);
+});

@@ -195,11 +195,12 @@ class Ctx {
       return code.includes(e) || code.includes(r) || (this.cwdUnknown && !e.startsWith("/")) || (b.length >= 4 && (b.includes(".") || b.length >= 8) && code.includes(b));
     });
   }
-  containsProt(a) { if (!this.protected.length || !a) return false; const r = resolved(a, this.cwd); return this.protected.some((e) => this.bases().some((b) => resolved(e, b).startsWith(r + sep))); }
+  containsProt(a) { if (!this.protected.length || !a) return false; return this.bases().some((d) => { const r = resolved(a, d); return this.protected.some((e) => this.bases().some((b) => resolved(e, b).startsWith(r + sep))); }); }
+  // a cd in a subshell or behind a wrapper does not move the shell: a relative path is checked from both folders
   bases() { return [...new Set([this.cwd0, this.cwd])]; }
   prot(a) {
     if (!this.protected.length) return false;
-    return parts(a).some((x) => x.length > 0 && ((this.cwdUnknown && !x.startsWith("/") && !x.startsWith("~")) || underAny(x, this.protected, this.cwd, this.bases())));
+    return parts(a).some((x) => x.length > 0 && ((this.cwdUnknown && !x.startsWith("/") && !x.startsWith("~")) || this.bases().some((d) => underAny(x, this.protected, d, this.bases()))));
   }
   chdir(target) {
     if (target === undefined) { this.cwd = homedir(); return; }
