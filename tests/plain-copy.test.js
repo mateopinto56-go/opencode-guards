@@ -80,3 +80,9 @@ test("a secret is recognised by its whole path, not only by the words", () => {
   stop(["cp payload/notes.txt ."]);
   pass(["cp payload/key conf", "cp key .."]);
 });
+
+test("tar and a secret named by a single word keep the strict answer", () => {
+  stop(["--remove-files", "--remove", "--rem"].flatMap((o) => [`tar -C ~/.config ${o} -cf /tmp/a.tar opencode`, `tar ${o} -cf /tmp/a.tar -C . opencode.json`]));
+  stop(["tar -czf /tmp/a.tgz -C . .", "tar -C . -cf /tmp/a.tar src"]);
+  assert.equal(evaluate("bash", { command: "cp key .." }, { ...DEFAULT_CONFIG, secretPatterns: ["^key$"] }, ctx).block, true);
+});
