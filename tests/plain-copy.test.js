@@ -70,3 +70,13 @@ test("comparison: other options, quotes, wrappers and fields keep the strict ans
 test("a plain copy of a secret file is still blocked", () => {
   stop(["cp .env .", "cp payload/.env .", "mv payload/server.pem .", "cp payload/b.txt .env"]);
 });
+
+test("a secret is recognised by its whole path, not only by the words", () => {
+  writeFileSync(join(cwd, ".env"), "");
+  symlinkSync("../.env", join(cwd, "payload", "notes.txt"));
+  const secret = (command, pattern) => assert.equal(evaluate("bash", { command }, { ...DEFAULT_CONFIG, secretPatterns: [pattern] }, ctx).block, true, command);
+  for (const c of ["cp payload/key conf", "mv payload/key conf"]) for (const p of ["conf/key$", "^conf/key$"]) secret(c, p);
+  for (const c of ["cp key ..", "mv key .."]) secret(c, "app/key$");
+  stop(["cp payload/notes.txt ."]);
+  pass(["cp payload/key conf", "cp key .."]);
+});

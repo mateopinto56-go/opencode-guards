@@ -563,8 +563,11 @@ function landsClear(input, x) {
     const dest = at(args.at(-1)), sources = args.slice(0, -1);
     if (sources.some((a) => ["", "~", ".", ".."].includes(basename(a)))) return false;
     if (cmd === "mv" && !sources.every((a) => clear(at(a)))) return false;
-    if (!statSync(dest, { throwIfNoEntry: false })?.isDirectory()) return clear(dest);
-    return sources.every((a) => clear(join(dest, basename(a))));
+    const lands = statSync(dest, { throwIfNoEntry: false })?.isDirectory() ? sources.map((a) => join(dest, basename(a))) : [dest];
+    // a secret pattern may name a folder too: look at the whole path of what is read and written, as written and in full
+    const whole = [...sources.map(at), ...lands].flatMap((p) => [p, resolved(p, here)]);
+    if ([...whole, ...sources.map((a) => join(args.at(-1), basename(a)))].some((p) => x.secret(p))) return false;
+    return lands.every(clear);
   } catch { return false; }
 }
 
