@@ -41,9 +41,10 @@ export default {
   async server(v1) {
     return {
       "tool.execute.before": async (input, output) => {
-        const verdict = evaluate(input.tool, output?.args, loadConfig(), { cwd: v1?.directory, extraProtected: selfProtected() });
+        const check = (allow) => evaluate(input.tool, output?.args, loadConfig(), { cwd: v1?.directory, extraProtected: selfProtected(), allow });
+        const verdict = check();
         if (!verdict.block) return;
-        if (verdict.rule !== "protected-path" && consumePermit(process.env.OPENCODE_GUARDS_PERMIT, verdict.rule)) return;
+        if (verdict.rule !== "protected-path" && !check(verdict.rule).block && consumePermit(process.env.OPENCODE_GUARDS_PERMIT, verdict.rule)) return;
         throw new Error(`[guards] ${verdict.reason}`);
       },
     };

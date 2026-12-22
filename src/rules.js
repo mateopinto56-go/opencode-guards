@@ -1,7 +1,7 @@
 // Rule evaluation. It parses shell commands with a small quote-aware lexer; it is a pattern-based safety net, not a sandbox.
 import { basename, dirname, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 
 export const DEFAULT_CONFIG = {
   blockDelete: true,
@@ -182,12 +182,14 @@ class Ctx {
     this.cwd = ctx.cwd || process.cwd();
     this.cwd0 = this.cwd;
     this.cwdUnknown = false;
+    this.allow = ctx.allow; // the one rule a permit covers: every other rule is still checked
+    if (this.allow === "delete") this.c.blockDelete = false;
     this.secrets = this.c.secretPatterns.map((p) => new RegExp(p, "i"));
     this.protected = [...this.c.protectedPaths, ...(ctx.extraProtected || [])];
   }
-  secret(a) { return parts(a).some((x) => this.secrets.some((r) => r.test(x))); }
+  secret(a) { return this.allow !== "secrets" && parts(a).some((x) => this.secrets.some((r) => r.test(x))); }
   codeTouchesProtected(code) {
-    if (!/(open|write|put_contents|fs\.|unlink|rename|copy|move|remove|truncate|File\.|touch|chmod|>)/i.test(code)) return false;
+    if (!/(open|write|put_contents|fs\.|unlink|rename|copy|move|remove|truncate|File\.|touch|chmod|>)/i.test(code) && !CODE_DELETE.test(code)) return false;
     return this.protected.some((e) => {
       const r = resolved(e, this.cwd), b = basename(r);
       return code.includes(e) || code.includes(r) || (this.cwdUnknown && !e.startsWith("/")) || (b.length >= 4 && (b.includes(".") || b.length >= 8) && code.includes(b));
@@ -234,11 +236,92 @@ function checkArgv(argv, x, depth) {
   try { return checkCmd(w, x, depth); } finally { [x.cwd, x.cwdUnknown] = saved; }
 }
 
+// The helpers below only run while a delete permit is being checked: could this command reach a protected path?
+function braces(p, out = []) {
+  const m = out.length < 64 && /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(p);
+  if (!m) out.push(p); else for (const a of m[2].split(",")) braces(m[1] + a + m[3], out);
+  return out;
+}
+function nameMatches(pattern, name, dotfiles) {
+  if (!dotfiles && name.startsWith(".") && !pattern.startsWith(".")) return false;
+  let re = "";
+  for (const t of pattern.match(/\[[^\]]+\]|[^]/g) || []) {
+    if (t === "*") re += ".*";
+    else if (t === "?") re += ".";
+    else if (t.length > 1) re += t.replace(/^\[!/, "[^");
+    else re += t.replace(/[.+^${}()|[\]\\]/, "\\$&");
+  }
+  try { return new RegExp("^" + re + "$", "i").test(name); } catch { return true; }
+}
+const protectedTargets = (x) => x.protected.flatMap((e) => x.bases().map((b) => resolved(e, b)));
+// a wildcard matching the protected path, a folder above it or something inside it
+function globReaches(arg, x, dotfiles) {
+  if (!/[*?[{]/.test(arg)) return false;
+  return braces(arg).some((alt) => {
+    const segs = resolve(x.cwd, expand(alt)).split(sep);
+    const k = segs.findIndex((s) => /[*?[]/.test(s));
+    if (k < 0) return x.prot(alt) || x.containsProt(alt);
+    const want = [...resolved(segs.slice(0, k).join(sep) || sep, x.cwd).split(sep), ...segs.slice(k)].filter(Boolean);
+    return protectedTargets(x).some((t) => {
+      const have = t.split(sep).filter(Boolean);
+      return want.slice(0, have.length).every((s, i) => nameMatches(s, have[i], dotfiles));
+    });
+  });
+}
+// protected paths that exist below a folder
+function existingBelow(dir, x) {
+  const d = (resolved(dir, x.cwd) + sep).toLowerCase();
+  return protectedTargets(x).filter((t) => t.toLowerCase().startsWith(d) && existsSync(t));
+}
+function execDeletes(args, x, depth) {
+  const saved = [x.allow, x.c.blockDelete];
+  x.allow = undefined; x.c.blockDelete = true;
+  try {
+    return args.some((a, i) => {
+      if (!["-exec", "-execdir", "-ok", "-okdir"].includes(a)) return false;
+      const sub = []; for (let j = i + 1; j < args.length && args[j] !== ";" && args[j] !== "+"; j++) sub.push(args[j]);
+      return checkArgv(sub, x, depth + 1)?.rule === "delete";
+    });
+  } finally { [x.allow, x.c.blockDelete] = saved; }
+}
+function permitReachesProtected(cmd, args, x, depth) {
+  const reaches = (a) => x.prot(a) || x.containsProt(a) || globReaches(a, x);
+  if (DELETERS.has(cmd)) return args.some(reaches);
+  if (cmd === "zip") return args.some((a) => a === "--move" || /^-[a-zA-Z]*m[a-zA-Z]*$/.test(a)) && args.some(reaches);
+  if (cmd === "rsync") return args.includes("--remove-source-files") && args.some(reaches);
+  if (cmd === "find") {
+    if (!args.includes("-delete") && !execDeletes(args, x, depth)) return false;
+    if (args.some((a) => x.prot(a))) return true;
+    let i = 0; while (/^-[HLPEXsdx]$/.test(args[i] ?? "")) i++;
+    const roots = []; while (i < args.length && !/^[-(!]/.test(args[i])) roots.push(args[i++]);
+    if (!roots.length) roots.push(".");
+    // a plain "-name PATTERN" filter cannot reach a protected file it does not match
+    const plain = /^(?:-type \S+ )?-i?name (\S+)(?: -type \S+)? (?:-delete|-exec (?:rm|unlink)(?: -f)? \{\} [;+])$/.exec(args.slice(i).join(" "));
+    return roots.some((r) => globReaches(r, x) || (x.containsProt(r) && (!plain || existingBelow(r, x).some((t) => statSync(t).isDirectory() || nameMatches(plain[1], basename(t), true)))));
+  }
+  if (cmd === "git") {
+    let i = 0; const dirs = [];
+    while (i < args.length && args[i].startsWith("-")) { if (args[i] === "-C") dirs.push(args[i + 1]); i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].includes(args[i]) ? 2 : 1; }
+    const sub = args[i], rest = args.slice(i + 1);
+    if (sub !== "rm" && sub !== "clean") return false;
+    if (sub === "clean" && rest.some((a) => a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return false;
+    const saved = [x.cwd, x.cwdUnknown];
+    for (const d of dirs) x.chdir(d);
+    try {
+      const paths = rest.filter((a, j) => !a.startsWith("-") && !["-e", "--exclude"].includes(rest[j - 1]));
+      if (paths.some((a) => a.startsWith(":") || x.prot(a) || globReaches(a, x, true))) return true;
+      if (sub === "rm") return paths.some((a) => x.containsProt(a));
+      return x.prot(".") || (paths.length ? paths : ["."]).some((a) => existingBelow(a, x).length > 0);
+    } finally { [x.cwd, x.cwdUnknown] = saved; }
+  }
+  return false;
+}
+
 function checkCmd(w, x, depth) {
   const cmd = basename(w[0]);
   const args = w.slice(1);
   const c = x.c;
-  if (/[*?[{]/.test(w[0]) && w[0] !== "[" && w[0] !== "[[") return hit("wildcard-command", "a wildcard or brace in the command position cannot be inspected and is blocked");
+  if (x.allow !== "wildcard-command" && /[*?[{]/.test(w[0]) && w[0] !== "[" && w[0] !== "[[") return hit("wildcard-command", "a wildcard or brace in the command position cannot be inspected and is blocked");
   if (cmd === "cd" || cmd === "pushd") { const t = args.filter((a) => a !== "--" && !/^-[LPe@]+$/.test(a))[0]; x.chdir(t); return null; }
   if (cmd === "popd") { x.cwdUnknown = true; return null; }
   const last = args.filter((a) => !a.startsWith("-")).slice(-1)[0];
@@ -281,6 +364,9 @@ function checkCmd(w, x, depth) {
     }
   }
   if (cmd === "eval") { const v = checkString(args.join(" "), x, depth + 1); if (v) return v; }
+  // a permit never covers a protected path
+  if (x.allow === "delete" && permitReachesProtected(cmd, args, x, depth)) return hit("protected-path", "deleting a protected path is blocked, even with a permit");
+  if (x.allow === "wildcard-command" && /[*?[{]/.test(w[0]) && args.some((a) => x.prot(a))) return hit("protected-path", "a protected path was passed to a command that cannot be inspected");
   if (c.blockDelete && DELETERS.has(cmd)) return hit("delete", `deleting is blocked; use ${c.deleteAlternative} instead`);
   if (cmd === "find") {
     if (c.blockDelete && args.includes("-delete")) return hit("delete", `find -delete is blocked; use ${c.deleteAlternative} instead`);
@@ -300,9 +386,9 @@ function checkCmd(w, x, depth) {
       // git accepts any unambiguous prefix of a long option (--dele, --mirro, --force-w, --prun)
       const longOpt = (names) => rest.some((a) => { const m = /^--([a-z][a-z-]*)(=.*)?$/.exec(a); return !!m && names.some((n) => n.startsWith(m[1])); });
       const forced = longOpt(["force", "force-with-lease", "force-if-includes", "mirror", "prune"]) || rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
-      if (forced) return hit("force-push", "force push is blocked (any remote, any branch, including --force-with-lease)");
+      if (forced && x.allow !== "force-push") return hit("force-push", "force push is blocked (any remote, any branch, including --force-with-lease)");
       const del = longOpt(["delete"]) || rest.includes("--delete") || rest.includes("-d") || rest.some((a) => a.startsWith(":"));
-      if (del) return hit("force-push", "deleting remote refs (--delete, :branch) is blocked");
+      if (del && x.allow !== "force-push") return hit("force-push", "deleting remote refs (--delete, :branch) is blocked");
     }
     if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
     if (sub === "clean" && c.blockDelete && !rest.some((a) => a === "-n" || a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return hit("delete", "git clean deletes untracked files and is blocked");
@@ -320,7 +406,7 @@ function checkCmd(w, x, depth) {
   }
   if (READERS.has(cmd) && args.some((a) => x.secret(a))) return hit("secrets", "reading, copying or sending a secret file is blocked");
   if (!SAFE_WITH_SECRETS.has(cmd) && !(cmd === "git" && gitSub === "check-ignore") && args.some((a) => x.secret(a))) return hit("secrets", "a secret file was passed to a command; only ls, stat, test, [ and git check-ignore may receive it");
-  if (cmd === "security" && /find-generic-password|find-internet-password|dump-keychain/.test(args.join(" "))) return hit("secrets", "keychain reads are blocked");
+  if (x.allow !== "secrets" && cmd === "security" && /find-generic-password|find-internet-password|dump-keychain/.test(args.join(" "))) return hit("secrets", "keychain reads are blocked");
   const inPlace = (cmd === "sed" || cmd === "perl") && args.some((a) => /^-[a-zA-Z]*i/.test(a) || /^--in-place(=.*)?$/.test(a));
   if ((WRITERS.has(cmd) || inPlace) && args.some((a) => x.prot(a))) return hit("protected-path", "modifying a protected path is blocked");
   if (inPlace && args.some((a) => x.secret(a))) return hit("secrets", "editing a secret file is blocked");
@@ -328,7 +414,7 @@ function checkCmd(w, x, depth) {
 }
 
 function checkString(str, x, depth = 0) {
-  if (depth > 8) return hit("depth", "command nesting is too deep to inspect");
+  if (depth > 8 && x.allow !== "depth") return hit("depth", "command nesting is too deep to inspect");
   if (/(<<|\|)\s*(?:(?:sudo|env|nohup|time)\s+)*(?:\S*\/)?(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/.test(str) || /\b(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b[^|;&\n]*<</.test(str)) {
     if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
