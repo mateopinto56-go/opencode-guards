@@ -563,3 +563,9 @@ test("a cd in a here-string stays in that shell, and one after time does not", (
   for (const c of ["cd out; zsh <<< 'cd /tmp'; tee ../permit.json", "time cd out; env cd /tmp; tee ../permit.json"]) blocked(c, "protected-path", undefined, ctx);
   for (const c of ["zsh <<< 'cd /tmp'; tee notes.json", "time cd out; tee notes.json"]) allowed(c, undefined, ctx);
 });
+
+test("a long option of sudo or flock that takes no value does not hide the command", () => {
+  for (const c of ["sudo --a rm x", "sudo --askpass rm x", "flock --s /l rm x", "flock --shared /l rm x"]) blocked(c, "delete");
+  for (const c of ["sudo --a cat .env", "flock --s /l cat .env"]) blocked(c, "secrets");
+  for (const c of ["sudo --a ls", "flock --s /l ls"]) allowed(c);
+});
