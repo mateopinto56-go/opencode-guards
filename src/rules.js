@@ -114,27 +114,32 @@ function closing(s, from, { word, dash, quoted, inSub }) {
 }
 
 // Read the heredocs as a shell does. Returns null when that takes too much work.
+// "every" also takes for a heredoc a "<<" that seems to be in a comment, in an arithmetic expression or in a closed $( ).
 const live = (top) => !top || top === "(" || top === "$(" || top === "`";
-function cutHeredocs(s) {
+function cutHeredocs(s, every) {
   const subs = [], stack = [], lost = new Set(), most = 1e7 + 200 * s.length;
   let done = "", cur = "", kept = 0; // text ready, line being read, and first character not copied yet
   let said = ""; // the line without its delimiters: "<<sh" is not a shell
   let pending = [], cost = 0, rest = false;
   let fresh = true; // a word would start here, so "#" would open a comment
   const arithmetic = (open) => { const e = matchParen(s, open); cost += e - open; return s[e + 1] === ")"; }; // "((" may also be two subshells
-  const close = () => { fresh = stack.pop() === "("; };
+  const close = () => {
+    fresh = stack.pop() === "(";
+    // the lines after a closed $( ) are not the body of a heredoc left open inside
+    if (!every && !fresh && pending.length) { cost += pending.length; pending = pending.filter((doc) => doc.level <= stack.length); }
+  };
   for (let i = 0; i < s.length; i++) {
     if (cost > most) return null;
     const ch = s[i], next = s[i + 1], top = stack.at(-1);
     if (top === "'") { if (ch === "'") stack.pop(); continue; }
     if (ch === "\\" && top !== "#") { if (next !== "\n") fresh = false; i++; continue; }
     if (top === "$'") { if (ch === "'") stack.pop(); continue; }
-    if (ch === "<" && next === "<" && top !== '"') {
+    if (ch === "<" && next === "<" && (live(top) || (every && top !== '"'))) {
       if (s[i + 2] === "<") { i += 2; fresh = true; continue; }
       const doc = delimiter(s, i + 2);
       if (doc) {
         cost += doc.end - i;
-        pending.push({ ...doc, real: live(top), inSub: top === "$(" });
+        pending.push({ ...doc, real: live(top), level: stack.length, inSub: top === "$(" });
         if (!live(top)) { i++; continue; }
         said += s.slice(kept, i) + " ";
         cur += s.slice(kept, i) + "<< " + (/^\w+$/.test(doc.word) ? doc.word : "_");
@@ -149,6 +154,7 @@ function cutHeredocs(s) {
     if (ch === "\n" && top !== '"') {
       if (top === "#") stack.pop();
       fresh = true;
+      if (!every && !live(stack.at(-1))) continue;
       cur += s.slice(kept, i);
       const shell = pending.length > 0 && FEEDS_SHELL.test(said + s.slice(kept, i));
       let end = i;
@@ -618,7 +624,7 @@ function checkString(str, x, depth = 0) {
     if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
   }
-  const text = String(str ?? ""), cuts = text.includes("<<") ? [cutHeredocs(text)] : [];
+  const text = String(str ?? ""), cuts = text.includes("<<") ? [cutHeredocs(text, false), cutHeredocs(text, true)] : [];
   if (cuts.includes(null)) return TOO_MUCH;
   cuts.unshift(cutByPattern(text));
   // each distinct cut and reading starts from the same folders, and what follows is checked from every folder one of them ends in

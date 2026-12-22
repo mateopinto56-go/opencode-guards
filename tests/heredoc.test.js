@@ -32,6 +32,25 @@ test("a heredoc body is checked when something runs it", () => {
   pass([`cat <<sh\n${HIT}\nsh`, `cat <<'EOF'\nit's $(${HIT})\nEOF`, `cat <<EOF\nit's \\$(${HIT})\nEOF`]);
 });
 
+test("<< in a comment, in arithmetic or in a closed substitution opens nothing", () => {
+  stop([`ls # <<EOF\n${HIT}\nEOF`, `# see <<'EOF'\n${HIT}\nEOF`, `ls;# <<EOF\n${HIT}\nEOF`, `echo $((1<<n))\n${HIT}\nn`, `(( v = 1<<n ))\n${HIT}\nn`, `echo "a $((1<<n))"\n${HIT}\nn`, `echo $(( (1<<n) + 1 ))\n${HIT}\nn`,
+    `echo $[1<<n]\n${HIT}\nn`, `echo \`ls # <<EOF\`\n${HIT}\nEOF`, `echo $(cat <<EOF)\n${HIT}\nEOF`]);
+  // not every shell agrees on the last one, and a quoted heredoc may still reach a shell: the other answers stay checked
+  after(["echo $(cat <<\\EOF)\nit's\nEOF"]);
+  stop([`ssh host 'bash <<EOF\n${HIT}\nEOF\n'`]);
+});
+
+test("a << that opens nothing does not hide the heredoc after it", () => {
+  after(["# see <<EOF\ncat <<EOF\nit's\nEOF", "# don't <<A\ncat <<'E F'\nit's\nE F", "echo $((1<<n))\ncat <<n\nit's\nn", "echo $((1<<2)); cat <<\\EOF\nit's\nEOF", "echo $[1<<2]; cat <<EOF\nit's\nEOF", "echo $[1<<2]; cat <<\\EOF\nit's\nEOF",
+    "echo `ls # x` ; cat <<EOF\nit's\nEOF", "echo `ls # x` ; cat <<\\EOF\nit's\nEOF", "bash <<< 'ls'; cat <<\\EOF\nit's\nEOF"]);
+});
+
+test("a # or a (( that only looks like a comment or arithmetic does not hide a heredoc", () => {
+  for (const eof of ["EOF", "'EOF'", "\\EOF"])
+    after(["git log --grep Fix\\ #12; cat > n.txt <<EOF\nit's\nEOF", "echo ${x/ #/a}; cat <<EOF\nit's\nEOF", "a\\\n#b; cat <<EOF\nit's\nEOF", "((echo a); cat <<EOF\nit's\nEOF\n)", "((echo a); (cat <<EOF\nit's\nEOF\n))",
+      "echo a#b $# ${#x} $(ls)#c; cat <<EOF\nit's\nEOF", "echo \"${x:-it's}\"; cat <<EOF\nit's\nEOF", "ls # it's \"\ncat <<EOF\nit's\nEOF"].map((c) => c.replace(/<<EOF/g, () => "<<" + eof)));
+});
+
 test("<< inside quotes opens nothing", () => {
   stop([`echo "<<EOF"\n${HIT}\nEOF`, `echo '<<EOF'\n${HIT}\nEOF`]);
 });
@@ -39,5 +58,5 @@ test("<< inside quotes opens nothing", () => {
 test("everyday heredocs still pass", () => {
   pass(["git commit -m \"$(cat <<'EOF'\nfix: don't rm -rf x (see `a`)\n\n1) it's \"fine\"\nEOF\n)\"", "cat <<EOF > a.md\nit's rm x\nEOF\ncat <<EOF > b.md\nrm y (\nEOF", "x=$(cat <<EOF\nrm x\nEOF\n)",
     "for f in a; do cat <<EOF\nrm $f\nEOF\ndone", "bash <<'EOF'\nset -e\nnpm test\nEOF", "python3 <<'EOF'\nprint(1 << 4)\nEOF", "cat <<EOF | grep a\nrm x\nEOF", "cat <<'EOF'\nuse <<X\nrm x\nEOF",
-    "cat <<EOF\n$(date) it's `pwd`\nEOF", "cat <<-EOF\n\trm x\n\tEOF\nls", "cat <<A <<B\na\nA\nb\nB\nls", "psql <<SQL\nselect 1;\nSQL", "bash <<< 'echo ok'", "echo \"it's\" $'a\\'b' # don't\ncat <<EOF\nrm x\nEOF"]);
+    "cat <<EOF\n$(date) it's `pwd`\nEOF", "cat <<-EOF\n\trm x\n\tEOF\nls", "cat <<A <<B\na\nA\nb\nB\nls", "psql <<SQL\nselect 1;\nSQL", "bash <<< 'echo ok'", "cat <<EOF\r\nrm x\r\nEOF", "echo $((1<<4)); cat <<EOF\nrm x it's\nEOF\nls", "# see <<EOF\ncat <<EOF\nrm x it's\nEOF\nls", "cat <<EOF # rm x\nit's\nEOF", "echo \"it's\" $'a\\'b' # don't\ncat <<EOF\nrm x\nEOF"]);
 });
