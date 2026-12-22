@@ -183,6 +183,7 @@ class Ctx {
     this.c = { ...DEFAULT_CONFIG, ...cfg };
     this.cwd = ctx.cwd || process.cwd();
     this.cwd0 = this.cwd;
+    this.real = this.cwd; // cwd follows every cd; real skips those that run in another process
     this.cwdUnknown = false;
     this.allow = ctx.allow; // the one rule a permit covers: every other rule is still checked
     if (this.allow === "delete") this.c.blockDelete = false;
@@ -193,21 +194,22 @@ class Ctx {
   codeTouchesProtected(code) {
     if (!/(open|write|put_contents|fs\.|unlink|rename|copy|move|remove|truncate|File\.|touch|chmod|>)/i.test(code) && !CODE_DELETE.test(code)) return false;
     return this.protected.some((e) => {
-      const r = resolved(e, this.cwd), b = basename(r);
-      return code.includes(e) || code.includes(r) || (this.cwdUnknown && !e.startsWith("/")) || (b.length >= 4 && (b.includes(".") || b.length >= 8) && code.includes(b));
+      const rs = this.bases().map((d) => resolved(e, d)), b = basename(rs[0]);
+      return code.includes(e) || rs.some((r) => code.includes(r)) || (this.cwdUnknown && !e.startsWith("/")) || (b.length >= 4 && (b.includes(".") || b.length >= 8) && code.includes(b));
     });
   }
   containsProt(a) { if (!this.protected.length || !a) return false; return this.bases().some((d) => { const r = resolved(a, d); return this.protected.some((e) => this.bases().some((b) => resolved(e, b).startsWith(r + sep))); }); }
-  // a cd in a subshell or behind a wrapper does not move the shell: a relative path is checked from both folders
-  bases() { return [...new Set([this.cwd0, this.cwd])]; }
+  // a cd in a subshell or behind a wrapper does not move the shell: a relative path is checked from every folder it could be in
+  bases() { return [...new Set([this.cwd0, this.cwd, this.real])]; }
   prot(a) {
     if (!this.protected.length) return false;
     return parts(a).some((x) => x.length > 0 && ((this.cwdUnknown && !x.startsWith("/") && !x.startsWith("~")) || this.bases().some((d) => underAny(x, this.protected, d, this.bases()))));
   }
   chdir(target) {
-    if (target === undefined) { this.cwd = homedir(); return; }
+    if (target === undefined) { this.cwd = this.real = homedir(); return; }
     if (target === "-" || /[$*?[{]|SUB/.test(target)) { this.cwdUnknown = true; return; }
     this.cwd = resolved(target, this.cwd);
+    this.real = resolved(target, this.real);
   }
 }
 const hit = (rule, reason) => ({ block: true, rule, reason });
@@ -223,7 +225,7 @@ function checkArgv(argv, x, depth) {
           if (x.prot(target)) return hit("protected-path", `redirect into a protected path: ${target}`);
           if (x.secret(target)) return hit("secrets", `redirect into a secret file: ${target}`);
         } else if (w === "<" && x.secret(target)) return hit("secrets", `reading a secret file: ${target}`);
-        else if (w === "<<<") { const sh = normalize(argv.slice(0, i)); if (sh.length && SHELLS.has(basename(sh[0]))) { const v = checkString(target, x, depth + 1); if (v) return v; } }
+        else if (w === "<<<") { const sh = normalize(argv.slice(0, i)); if (sh.length && SHELLS.has(basename(sh[0]))) { const real = x.real, v = checkString(target, x, depth + 1); x.real = real; if (v) return v; } }
         i++;
       }
       continue;
@@ -233,10 +235,17 @@ function checkArgv(argv, x, depth) {
   const chdirs = [];
   const w = normalize(words, chdirs);
   if (!w.length) return null;
-  if (!chdirs.length) return checkCmd(w, x, depth);
+  const real = x.real;
+  if (!chdirs.length) {
+    const v = checkCmd(w, x, depth);
+    // only a cd run by this shell moves it: not one behind env, nice or sudo, nor one inside "sh -c"
+    const prefix = words.slice(0, words.length - w.length);
+    if (!["cd", "pushd", "eval"].includes(w[0]) || !prefix.every((a) => ASSIGN.test(a) || RESERVED.has(a) || /^(command|builtin|time|-.*)$/.test(a))) x.real = real;
+    return v;
+  }
   const saved = [x.cwd, x.cwdUnknown];
   for (const d of chdirs) x.chdir(d);
-  try { return checkCmd(w, x, depth); } finally { [x.cwd, x.cwdUnknown] = saved; }
+  try { return checkCmd(w, x, depth); } finally { [x.cwd, x.cwdUnknown] = saved; x.real = real; }
 }
 
 // The helpers below only run while a delete permit is being checked: could this command reach a protected path?
@@ -260,21 +269,21 @@ const protectedTargets = (x) => x.protected.flatMap((e) => x.bases().map((b) => 
 // a wildcard matching the protected path, a folder above it or something inside it
 function globReaches(arg, x, dotfiles) {
   if (!/[*?[{]/.test(arg)) return false;
-  return braces(arg).some((alt) => {
-    const segs = resolve(x.cwd, expand(alt)).split(sep);
+  return [x.cwd, x.real].some((cwd) => braces(arg).some((alt) => {
+    const segs = resolve(cwd, expand(alt)).split(sep);
     const k = segs.findIndex((s) => /[*?[]/.test(s));
     if (k < 0) return x.prot(alt) || x.containsProt(alt);
-    const want = [...resolved(segs.slice(0, k).join(sep) || sep, x.cwd).split(sep), ...segs.slice(k)].filter(Boolean);
+    const want = [...resolved(segs.slice(0, k).join(sep) || sep, cwd).split(sep), ...segs.slice(k)].filter(Boolean);
     return protectedTargets(x).some((t) => {
       const have = t.split(sep).filter(Boolean);
       return want.slice(0, have.length).every((s, i) => nameMatches(s, have[i], dotfiles));
     });
-  });
+  }));
 }
 // protected paths that exist below a folder
 function existingBelow(dir, x) {
-  const d = (resolved(dir, x.cwd) + sep).toLowerCase();
-  return protectedTargets(x).filter((t) => t.toLowerCase().startsWith(d) && existsSync(t));
+  const ds = [x.cwd, x.real].map((c) => (resolved(dir, c) + sep).toLowerCase());
+  return protectedTargets(x).filter((t) => ds.some((d) => t.toLowerCase().startsWith(d)) && existsSync(t));
 }
 function execDeletes(args, x, depth) {
   const saved = [x.allow, x.c.blockDelete];
@@ -308,7 +317,7 @@ function permitReachesProtected(cmd, args, x, depth) {
     const sub = args[i], rest = args.slice(i + 1);
     if (sub !== "rm" && sub !== "clean") return false;
     if (sub === "clean" && rest.some((a) => a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return false;
-    const saved = [x.cwd, x.cwdUnknown];
+    const saved = [x.cwd, x.cwdUnknown, x.real];
     for (const d of dirs) x.chdir(d);
     if (tree !== undefined) x.chdir(tree);
     try {
@@ -316,7 +325,7 @@ function permitReachesProtected(cmd, args, x, depth) {
       if (paths.some((a) => a.startsWith(":") || x.prot(a) || globReaches(a, x, true))) return true;
       if (sub === "rm") return paths.some((a) => x.containsProt(a));
       return x.prot(".") || (paths.length ? paths : ["."]).some((a) => existingBelow(a, x).length > 0);
-    } finally { [x.cwd, x.cwdUnknown] = saved; }
+    } finally { [x.cwd, x.cwdUnknown, x.real] = saved; }
   }
   return false;
 }
@@ -346,15 +355,15 @@ function checkCmd(w, x, depth) {
   if (cmd === "tar") {
     dests = flagVal(["-C", "--directory"]);
     const extract = args.some((a, i) => a === "--extract" || a === "--get" || /^-[a-zA-Z]*x/.test(a) || (i === 0 && /^[a-zA-Z]*x[a-zA-Z]*$/.test(a)));
-    if (extract && !dests.length) dests = [x.cwd];
+    if (extract && !dests.length) dests = [x.cwd, x.real];
     if (extract && args.some((a) => !a.startsWith("-") && x.prot(a))) return hit("protected-path", "extracting a protected path is blocked");
   }
   if (cmd === "unzip") {
     dests = flagVal(["-d"]);
     const listing = args.some((a) => /^-[a-zA-Z]*[lptvZ]/.test(a) && !/^-[a-zA-Z]*[do]/.test(a) || a === "-l" || a === "-p" || a === "-t" || a === "-Z");
-    if (!dests.length && !listing) dests = [x.cwd];
+    if (!dests.length && !listing) dests = [x.cwd, x.real];
   }
-  if ((cmd === "tar" || cmd === "unzip") && x.cwdUnknown && dests.length === 1 && dests[0] === x.cwd) return hit("protected-path", "extracting into an unknown directory is blocked");
+  if ((cmd === "tar" || cmd === "unzip") && x.cwdUnknown && dests[0] === x.cwd) return hit("protected-path", "extracting into an unknown directory is blocked");
   if (dests.some((d) => x.containsProt(d) || (["cp", "mv", "ln", "install"].includes(cmd) && x.prot(d)))) return hit("protected-path", "destination is, or moves, a folder that contains a protected path");
 
   if (SHELLS.has(cmd)) {
@@ -424,7 +433,8 @@ function checkString(str, x, depth = 0) {
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
   }
   const { segs, subs } = lex(str);
-  for (const s of subs) { const v = checkString(s, x, depth + 1); if (v) return v; }
+  const real = x.real;
+  for (const s of subs) { const v = checkString(s, x, depth + 1); if (v) return v; x.real = real; }
   for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
   return null;
 }

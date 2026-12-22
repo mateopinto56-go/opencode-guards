@@ -547,3 +547,19 @@ test("git global options with a separate value do not hide a forced push", () =>
   for (const command of ["git --attr-source HEAD push --force", "git --config-env a.b=HOME push -f"])
     assert.equal(evaluate("bash", { command }).rule, "force-push", command);
 });
+
+test("a second cd is followed from the folder the shell is really in", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "guards-cd2-"));
+  const ctx = { cwd, extraProtected: [join(cwd, "conf", "a.json"), join(cwd, "permit.json")] };
+  const cfg = { ...DEFAULT_CONFIG, protectedPaths: [] };
+  for (const cd of ["env cd out", "nice cd out", "sh -c 'cd out'", "echo $(cd out)"])
+    for (const c of ["cd conf && echo x > a.json", "cd conf; tee a.json", "env -C conf tee a.json", "tar -xf a.tar"]) blocked(`${cd}; ${c}`, "protected-path", cfg, ctx);
+  for (const c of ["cd out && tar -xf a.tar", "command cd out && tar -xf a.tar", "sh -c 'cd out && tar -xf a.tar'", "eval 'cd out'; tar -xf a.tar", "env cd conf; tee notes.json"]) allowed(c, cfg, ctx);
+});
+
+test("a cd in a here-string stays in that shell, and one after time does not", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "guards-cd3-"));
+  const ctx = { cwd, extraProtected: [join(cwd, "permit.json")] };
+  for (const c of ["cd out; zsh <<< 'cd /tmp'; tee ../permit.json", "time cd out; env cd /tmp; tee ../permit.json"]) blocked(c, "protected-path", undefined, ctx);
+  for (const c of ["zsh <<< 'cd /tmp'; tee notes.json", "time cd out; tee notes.json"]) allowed(c, undefined, ctx);
+});
