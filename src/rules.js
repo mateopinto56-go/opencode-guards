@@ -56,7 +56,13 @@ function heredocSubs(body) {
   return out;
 }
 
-export function lex(input) {
+// Shells disagree on some redirections: "&>" is one operator in bash and zsh and two in a plain sh, and ">!" is one only in zsh.
+// The guard does not know which shell runs the command, so checkString checks every reading. "plain" splits at each sign and
+// keeps the descriptor as a word, as csh does.
+const MAIN_READING = { both: true, clobber: true };
+const OTHER_READINGS = [{ plain: true }, {}, { both: true }, { clobber: true }];
+
+export function lex(input, read = MAIN_READING) {
   let src = String(input ?? "");
   const subs = [];
   // heredocs: drop the body, but keep it as code to check when the line feeds a shell
@@ -68,10 +74,12 @@ export function lex(input) {
     return "<< " + d + rest;
   });
   const segs = []; let cur = []; let word = ""; let has = false;
-  const flushWord = () => { if (has) cur.push(word); word = ""; has = false; };
+  let bare = true; // the word has no quote, escape or substitution so far
+  const flushWord = () => { if (has) cur.push(word); word = ""; has = false; bare = true; };
   const flushSeg = () => { flushWord(); if (cur.length) segs.push(cur); cur = []; };
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
+    if (/['"$`]/.test(ch) || (ch === "\\" && src[i + 1] !== "\n")) bare = false;
     if (ch === "\\") { if (src[i + 1] === "\n") { i++; continue; } if (i + 1 < src.length) { word += src[++i]; has = true; } continue; }
     if (ch === "'") { const j = src.indexOf("'", i + 1); const e = j < 0 ? src.length : j; word += src.slice(i + 1, e); has = true; i = e; continue; }
     if (ch === '"') {
@@ -87,8 +95,26 @@ export function lex(input) {
     }
     if (ch === "$" && src[i + 1] === "(") { const e = matchParen(src, i + 1); subs.push(src.slice(i + 2, e)); word += "SUB"; has = true; i = e; continue; }
     if (ch === "`") { const e = src.indexOf("`", i + 1); const z = e < 0 ? src.length : e; subs.push(src.slice(i + 1, z)); word += "SUB"; has = true; i = z; continue; }
-    if ((ch === "<" || ch === ">") && src[i + 1] === "(") { const e = matchParen(src, i + 1); subs.push(src.slice(i + 2, e)); flushWord(); i = e; continue; }
+    if ((ch === "<" || ch === ">") && src[i + 1] === "(") { const e = matchParen(src, i + 1); subs.push(src.slice(i + 2, e)); flushWord(); if (!read.plain) cur.push("SUB"); i = e; continue; }
     if (ch === "#" && !has) { while (i < src.length && src[i] !== "\n") i++; flushSeg(); continue; }
+    if (ch === "&" && src[i + 1] === "&") { flushSeg(); i++; continue; }
+    const both = !!read.both && ch === "&" && src[i + 1] === ">"; // "&> file"
+    if (!read.plain && (both || ch === ">" || ch === "<")) {
+      // a number or {name} right before the operator is its descriptor, not a word of the command
+      if (!both && bare && /^(\d+|\{\w+\})$/.test(word)) { word = ""; has = false; }
+      flushWord();
+      if (both) i++;
+      const dir = src[i]; let op = dir;
+      if (dir === "<" && src[i + 1] === ">") op += src[++i];
+      else while (src[i + 1] === dir || (dir === ">" && src[i + 1] === "|")) op += src[++i];
+      if (!both && src[i + 1] === "&") {
+        const copy = /^&[ \t]*(\d+|-)(?![^\s;&|()<>])/.exec(src.slice(i + 1)); // ">&2", "<&-": no file
+        if (copy) { i += copy[0].length; continue; }
+        i++;
+      }
+      if (read.clobber && dir === ">" && (src[i + 1] === "!" || src[i + 1] === "|")) i++;
+      cur.push(op); continue;
+    }
     if (ch === ";" || ch === "&" || ch === "|" || ch === "\n" || ch === "(" || ch === ")") { flushSeg(); continue; }
     if (ch === ">" || ch === "<") {
       flushWord(); let op = ch;
@@ -221,7 +247,7 @@ function checkArgv(argv, x, depth) {
     if (/^[<>]+\|?$/.test(w)) {
       const target = argv[i + 1];
       if (target !== undefined) {
-        if (w.startsWith(">")) {
+        if (w.includes(">")) {
           if (x.prot(target)) return hit("protected-path", `redirect into a protected path: ${target}`);
           if (x.secret(target)) return hit("secrets", `redirect into a secret file: ${target}`);
         } else if (w === "<" && x.secret(target)) return hit("secrets", `reading a secret file: ${target}`);
@@ -432,10 +458,16 @@ function checkString(str, x, depth = 0) {
     if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
   }
-  const { segs, subs } = lex(str);
+  const reads = (/[<>]/.test(str) ? [...OTHER_READINGS, MAIN_READING] : [MAIN_READING]).map((r) => lex(str, r));
   const real = x.real;
-  for (const s of subs) { const v = checkString(s, x, depth + 1); if (v) return v; x.real = real; }
-  for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
+  for (const s of new Set(reads.flatMap((r) => r.subs))) { const v = checkString(s, x, depth + 1); if (v) return v; x.real = real; }
+  // each distinct reading starts from the same folder; the main one goes last, so its cd is the one that stays
+  const from = [x.cwd, x.real, x.cwdUnknown], keys = reads.map((r) => JSON.stringify(r.segs));
+  for (const [i, { segs }] of reads.entries()) {
+    if (keys.includes(keys[i], i + 1)) continue;
+    [x.cwd, x.real, x.cwdUnknown] = from;
+    for (const seg of segs) { const v = checkArgv(seg, x, depth); if (v) return v; }
+  }
   return null;
 }
 
