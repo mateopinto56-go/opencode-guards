@@ -55,6 +55,11 @@ test("<< inside quotes opens nothing", () => {
   stop([`echo "<<EOF"\n${HIT}\nEOF`, `echo '<<EOF'\n${HIT}\nEOF`]);
 });
 
+test("a cd that only one way of reading heredocs sees still counts", () => {
+  stop(["eval '# <<EOF\ncd .opencode\nEOF'; tee a.js", "eval 'echo $((1<<n))\ncd .opencode\nn'; tee a.js"]);
+  pass(["eval '# <<EOF\ncd sub\nEOF'; tee a.js"]);
+});
+
 test("everyday heredocs still pass", () => {
   pass(["git commit -m \"$(cat <<'EOF'\nfix: don't rm -rf x (see `a`)\n\n1) it's \"fine\"\nEOF\n)\"", "cat <<EOF > a.md\nit's rm x\nEOF\ncat <<EOF > b.md\nrm y (\nEOF", "x=$(cat <<EOF\nrm x\nEOF\n)",
     "for f in a; do cat <<EOF\nrm $f\nEOF\ndone", "bash <<'EOF'\nset -e\nnpm test\nEOF", "python3 <<'EOF'\nprint(1 << 4)\nEOF", "cat <<EOF | grep a\nrm x\nEOF", "cat <<'EOF'\nuse <<X\nrm x\nEOF",
