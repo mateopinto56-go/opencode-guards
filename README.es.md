@@ -19,6 +19,8 @@ git clone <este repositorio>
 
 Añade la ruta del plugin a tu configuración de OpenCode (ver `examples/opencode.example.json`). Requiere Node 20+, sin otras dependencias.
 
+En `examples/opencode.example.json`, `./path/to/opencode-guards` es un marcador: cámbialo por la carpeta donde clonaste este repositorio.
+
 Cada versión se publica también en GitHub Packages. El registro pide iniciar sesión incluso para paquetes públicos: usa tu usuario de GitHub y, como contraseña, un token personal (classic) con `read:packages` ([documentación de GitHub](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry)).
 
 ```sh
@@ -33,6 +35,8 @@ La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src
 Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":1900000000000}`; se renombra tras su primer uso.
 
 ## Ejemplo
+
+La ruta del `import` de abajo es relativa: ejecuta el fragmento desde la raíz del repositorio clonado.
 
 ```js
 import { evaluate } from "./src/rules.js";
