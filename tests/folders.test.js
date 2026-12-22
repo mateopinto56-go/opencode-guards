@@ -37,6 +37,7 @@ test("substitutions and here-strings are followed in order, repeats included", (
 test("a cd in another process does not hide the workdir nor the project folder", () => {
   stop(["bash -c 'cd deep && npm test'; cp e ../opencode.json", "sh -c 'cd deep'; echo x > ../permit.json", "sh -c 'cd /tmp'; echo x > ../permit.json", "(cd deep; ls); echo x > ../permit.json", "nice cd deep; tee ../permit.json", "echo $(cd /tmp) > ../permit.json",
     "bash <<< 'cd /tmp'; tee ../permit.json", "eval '>! cd deep'; tee ../../permit.json", "sh -c 'cd noexiste'; sh -c 'cd /tmp'; tee ../permit.json", "tee ../permit.json", "tar -xf a.tar -C ..", "cd ..; tee .opencode/a.js"], { workdir: "sub" });
+  stop(["cp e ../opencode.json", "tee ../.opencode/a.js"], { workdir: "sub" }); // the relative names the project protects
   stop(["tee opencode.json", "tee ./permit.json", "cd /tmp; tee " + join(cwd, "permit.json")], { workdir: "/tmp" });
   assert.equal(rule("rm x", { workdir: "sub" }), "delete");
   assert.equal(rule("cat ../.env", { workdir: "sub" }), "secrets");
