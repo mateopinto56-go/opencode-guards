@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate } from "../src/rules.js";
+import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
 import { consumePermit } from "../src/permit.js";
 import plugin, { selfProtected } from "../src/index.js";
 
@@ -479,4 +479,10 @@ test("the README example shows what evaluate really returns", () => {
     assert.ok(m, file + ": example not found");
     assert.deepEqual(bash(m[1]), { block: true, rule: m[2], reason: m[3] }, file);
   }
+});
+
+test("the config has no option that nothing reads", () => {
+  const example = JSON.parse(readFileSync(new URL("../examples/guards.config.example.json", import.meta.url), "utf8"));
+  assert.ok(!("protectedBranches" in DEFAULT_CONFIG));
+  for (const key of Object.keys(example)) assert.ok(key in DEFAULT_CONFIG, "unknown option in the example: " + key);
 });

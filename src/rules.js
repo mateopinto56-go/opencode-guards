@@ -6,7 +6,6 @@ import { realpathSync } from "node:fs";
 export const DEFAULT_CONFIG = {
   blockDelete: true,
   deleteAlternative: "safe-trash",
-  protectedBranches: ["main", "master"],
   secretPatterns: ["(^|/)\\.env($|\\.)", "id_rsa", "\\.pem$", "\\.p12$", "credentials\\.json$"],
   protectedPaths: ["opencode.json", "opencode.jsonc", ".opencode", "~/.config/opencode"],
 };
