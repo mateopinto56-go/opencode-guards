@@ -486,3 +486,15 @@ test("the config has no option that nothing reads", () => {
   assert.ok(!("protectedBranches" in DEFAULT_CONFIG));
   for (const key of Object.keys(example)) assert.ok(key in DEFAULT_CONFIG, "unknown option in the example: " + key);
 });
+
+const hookWithConfig = async (file) => {
+  const hooks = await plugin.server({ directory: process.cwd() });
+  process.env.OPENCODE_GUARDS_CONFIG = file;
+  try { await hooks["tool.execute.before"]({ tool: "bash" }, { args: { command: "ls" } }); }
+  finally { delete process.env.OPENCODE_GUARDS_CONFIG; }
+};
+
+test("a missing config file is an error, not a silent fallback", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "g-")), "strict.jsno");
+  await assert.rejects(hookWithConfig(file), (e) => e.message.startsWith("[guards] config file not found") && e.message.includes(file));
+});

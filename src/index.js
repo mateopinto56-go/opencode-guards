@@ -10,8 +10,9 @@ const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 
 function loadConfig() {
   const file = process.env.OPENCODE_GUARDS_CONFIG;
-  if (file && existsSync(file)) return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(file, "utf8")) };
-  return DEFAULT_CONFIG;
+  if (!file) return DEFAULT_CONFIG;
+  if (!existsSync(file)) throw new Error(`[guards] config file not found: ${file}`);
+  return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(file, "utf8")) };
 }
 
 // The agent must not be able to grant itself a permit, edit the rules or rewrite the plugin.
