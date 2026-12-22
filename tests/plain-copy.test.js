@@ -63,6 +63,7 @@ test("comparison: other options, quotes, wrappers and fields keep the strict ans
     "cp 'payload/b.txt' .", 'cp "payload/b.txt" .', "cp payload/* .", "cp payload/{b,c}.txt .", "cp payload/b.tx? .", "cp payload\\/b.txt .", "cp\tpayload/b.txt .",
     "/bin/cp payload/b.txt .", "sudo cp payload/b.txt .", "env A=1 cp payload/b.txt .", "A=1 cp payload/b.txt .", "sh -c 'cp payload/b.txt .'", "cd sub; cp payload/b.txt ..", "cp ~root/b.txt .", "cp =ls ."]);
   stop(["cp payload/b.txt ."], { workdir: ".opencode" });
+  stop(["cp permit.json note.json"], { workdir: "sub" });
   stop(["cp payload/b.txt ."], { cwd: "/" });
   pass(["cp payload/b.txt ."], { description: "copy", timeout: 1000, workdir: undefined });
 });
@@ -76,7 +77,7 @@ test("a secret is recognised by its whole path, not only by the words", () => {
   symlinkSync("../.env", join(cwd, "payload", "notes.txt"));
   const secret = (command, pattern) => assert.equal(evaluate("bash", { command }, { ...DEFAULT_CONFIG, secretPatterns: [pattern] }, ctx).block, true, command);
   for (const c of ["cp payload/key conf", "mv payload/key conf"]) for (const p of ["conf/key$", "^conf/key$"]) secret(c, p);
-  for (const c of ["cp key ..", "mv key .."]) secret(c, "app/key$");
+  for (const c of ["cp key ..", "mv key ..", "cp payload/key .", "mv payload/key ."]) secret(c, "app/key$");
   stop(["cp payload/notes.txt ."]);
   pass(["cp payload/key conf", "cp key .."]);
 });
