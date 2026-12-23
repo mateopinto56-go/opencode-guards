@@ -9,12 +9,12 @@ Plugin pequeño y configurable de barreras de seguridad para [OpenCode](https://
 - leer o enviar archivos secretos (`.env`, llaves, volcados del llavero);
 - escrituras en rutas protegidas.
 
-Una persona puede permitir una acción bloqueada creando un permiso de un solo uso con caducidad (nunca para rutas protegidas). Las escrituras al archivo del permiso, a la configuración, a la carpeta del plugin y a la propia configuración de OpenCode (`opencode.json`, `.opencode`, `~/.config/opencode`) se bloquean por defecto en write, edit, apply_patch, redirecciones y escritores *listados* de shell, y código en línea de intérpretes. Esto **reduce el riesgo** de que un agente se dé permiso a sí mismo; **no es una garantía absoluta** (ver Límites).
+Una persona puede permitir una acción bloqueada creando un archivo de permiso de un solo uso y con caducidad (nunca para rutas protegidas). Las escrituras al archivo del permiso, a la configuración, a la carpeta del plugin y a la propia configuración de OpenCode (`opencode.json`, `.opencode`, `~/.config/opencode`) se bloquean por defecto en write, edit, apply_patch, redirecciones y escritores *listados* de shell, y código en línea de intérpretes. Esto **reduce el riesgo** de que un agente se dé permiso a sí mismo; **no es una garantía absoluta** (ver Límites).
 
 ## Instalación
 
 ```sh
-git clone <este repositorio>
+git clone https://github.com/mateopinto56-go/opencode-guards.git
 ```
 
 Añade la ruta del plugin a tu configuración de OpenCode (ver `examples/opencode.example.json`). Requiere Node 20+, sin otras dependencias.
@@ -25,14 +25,14 @@ Cada versión se publica también en GitHub Packages. El registro pide iniciar s
 
 ```sh
 npm login --scope=@mateopinto56-go --auth-type=legacy --registry=https://npm.pkg.github.com
-npm install @mateopinto56-go/opencode-guards
+npm install --@mateopinto56-go:registry=https://npm.pkg.github.com @mateopinto56-go/opencode-guards
 ```
 
 La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`.
 
 ## Configuración
 
-Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). El push forzado se bloquea en todas las ramas; no se configura por rama. Si la variable apunta a un archivo que no existe, toda llamada a una herramienta falla hasta corregirlo. Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":1900000000000}`; se renombra tras su primer uso. `expires` es un número: tiempo Unix en milisegundos.
+Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). Una lista de tu archivo sustituye a la de fábrica, no se suma a ella: conserva las entradas que quieras mantener. El push forzado se bloquea en todas las ramas; no se configura por rama. Si la variable apunta a un archivo que no existe, toda llamada a una herramienta falla hasta corregirlo. Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":1900000000000}`; se renombra tras su primer uso. `expires` es un número: tiempo Unix en milisegundos.
 
 ## Ejemplo
 
@@ -59,13 +59,14 @@ Saltos conocidos que quedan:
 - El código en línea de intérpretes solo se detecta con una heurística de palabras clave (`os.remove`, `rmSync`, ...).
 - **Comodines y llaves fuera de la posición del comando** (`cat .en?`, `> perm*.json`) no se expanden; solo se bloquea un comodín en la posición del comando (`/bin/r? x`, `{r,}m x`).
 - **Escritores que no están en la lista.** Solo se revisan como escritores los listados (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Los demás pasan: `sed w`, `awk` con redirección, `ditto`, `patch`, `git apply`, `git checkout` o `git restore` sobre los archivos del plugin.
-- **Los destinos que son una carpeta solo se revisan en `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` y `unzip -d`** (último operando o valor de la opción). Otras herramientas, rutas indirectas y trucos con enlaces simbólicos pasan; renombrar la carpeta padre solo se revisa en `mv`.
+- **Los destinos que son una carpeta solo se revisan en `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` y `unzip -d`** (último operando o valor de la opción). Otras herramientas, rutas indirectas y trucos con enlaces simbólicos pasan; renombrar la carpeta padre solo se revisa en `mv`. Un `cp` o `mv` escrito solo, con rutas simples y las opciones cortas `-f -i -n -v` (y `-p` en `cp`), se juzga por dónde cae cada archivo, así que `cp build/app.js .` y `cp opencode.json copia.json` pasan; con cualquier otra cosa en la línea (comillas, una variable, otra opción, una segunda orden) o con un `workdir` en la llamada queda la revisión estricta y puede frenar una inofensiva. Las carpetas y los enlaces se leen antes de que corra la orden; si algo los cambia entretanto, la respuesta puede ser incorrecta.
 - **El código de un intérprete por la entrada estándar** (heredoc, here-string, pipe) usa la misma heurística de palabras clave que `-c`/`-e`; el código armado en tiempo de ejecución, o leído de un archivo, no se ve.
 - **Casos sueltos:** funciones y alias de shell, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, `osascript`, `xcrun` y rutas de `apply_patch` con espacios.
+- **Un comando que costaría demasiado revisar se bloquea** con la regla `depth`, por ejemplo decenas de `find -exec` anidados o muchos `cd` que cada shell lee de una forma. Un permiso no cubre este bloqueo; divide el comando.
 - **El seguimiento de `cd`/`pushd` es lineal y aproximado.** Sigue los destinos literales en orden, también dentro de `sh -c`; los destinos que son variables, comodines, `cd -` o `popd` hacen que se bloqueen las escrituras relativas posteriores. No modela ramas ni el alcance de subshells (se supone que un `cd` dentro de `( )` persiste), y no ve una función o script de shell que cambie de directorio.
 - **Los argumentos de lista de las herramientas del agente** se leen solo de las claves `filePaths`, `file_paths`, `paths` y `files`; otras formas no se inspeccionan.
 - **Las cabeceras de un parche** se reconocen por línea (`*** Add/Update/Delete File:`, `*** Move to:`, con sangría o sin ella); no se ven rutas con saltos de línea ni escritas de otra forma.
-- **Cualquier comando, opción de envoltorio o herramienta de archivos que no esté listado aquí puede cambiar de directorio o escribir archivos sin ser detectado; trata este plugin como una alarma, no como un sandbox** («Any command, wrapper option or archive tool not listed here may change directory or write files without being detected; treat this plugin as a tripwire, not a sandbox.»). Los cambios de directorio solo se entienden con `cd`, `pushd`, `env -C`/`--chdir` y `sudo -D`/`--chdir`; la extracción solo con `tar` y `unzip` (otras herramientas como `7z`, `cpio`, `ditto` o `bsdtar` no).
+- **Cualquier comando, opción de envoltorio o herramienta de archivos que no esté listado aquí puede cambiar de directorio o escribir archivos sin ser detectado; trata este plugin como una alarma, no como un sandbox**. Los cambios de directorio solo se entienden con `cd`, `pushd`, `env -C`/`--chdir` y `sudo -D`/`--chdir`, y con el `workdir` de la herramienta de consola (si es relativo, se prueba desde la carpeta del proyecto y desde la carpeta donde corre OpenCode); la extracción solo con `tar` y `unzip` (otras herramientas como `7z`, `cpio`, `ditto` o `bsdtar` no).
   (La extracción sin carpeta de destino también se bloquea en cualquier carpeta cuando hay un nombre protegido relativo como `opencode.json`, porque podría caer allí.)
 - Mover o sobrescribir en vez de borrar (`mv x /dev/null`, truncar con `>` archivos no protegidos), y `git reset --hard` o `git checkout -- .`, que no se bloquean.
 - Búsqueda recursiva sobre un directorio que contiene secretos (`grep -r KEY .`).

@@ -1,6 +1,6 @@
 {
   "name": "@mateopinto56-go/opencode-guards",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Configurable guard rails plugin for OpenCode: block deletes, force pushes and secret reads before a tool runs",
   "type": "module",
   "main": "src/index.js",

@@ -3,7 +3,10 @@
   "deleteAlternative": "safe-trash",
   "secretPatterns": [
     "(^|/)\\.env($|\\.)",
-    "\\.pem$"
+    "id_rsa",
+    "\\.pem$",
+    "\\.p12$",
+    "credentials\\.json$"
   ],
   "protectedPaths": [
     "opencode.json",

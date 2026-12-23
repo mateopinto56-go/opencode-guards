@@ -14,7 +14,7 @@ A human can allow one blocked action by creating a one-use, expiring permit file
 ## Install
 
 ```sh
-git clone <this repo>
+git clone https://github.com/mateopinto56-go/opencode-guards.git
 ```
 
 Add the plugin path to your OpenCode config (see `examples/opencode.example.json`). Requires Node 20+, no other dependencies.
@@ -25,14 +25,14 @@ Releases are also published to GitHub Packages. The registry asks you to log in 
 
 ```sh
 npm login --scope=@mateopinto56-go --auth-type=legacy --registry=https://npm.pkg.github.com
-npm install @mateopinto56-go/opencode-guards
+npm install --@mateopinto56-go:registry=https://npm.pkg.github.com @mateopinto56-go/opencode-guards
 ```
 
 The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`.
 
 ## Configuration
 
-Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use. `expires` is a number: Unix time in milliseconds.
+Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want. Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use. `expires` is a number: Unix time in milliseconds.
 
 ## Example
 
@@ -59,13 +59,14 @@ Known bypasses that remain:
 - Inline interpreter code is only matched by a keyword heuristic (`os.remove`, `rmSync`, ...).
 - **Wildcards and braces beyond the command position** (`cat .en?`, `> perm*.json`) are not expanded; only a wildcard in the command position (`/bin/r? x`, `{r,}m x`) is blocked.
 - **Writers that are not listed.** Only the listed tools are checked as writers (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Others pass: `sed w`, `awk` with redirection, `ditto`, `patch`, `git apply`, `git checkout` or `git restore` over the plugin files.
-- **Folder destinations are checked only for `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` and `unzip -d`** (last operand or option value). Other tools, indirect paths and symlink tricks pass; renaming a parent folder is checked only for `mv`.
+- **Folder destinations are checked only for `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` and `unzip -d`** (last operand or option value). Other tools, indirect paths and symlink tricks pass; renaming a parent folder is checked only for `mv`. A `cp` or `mv` written on its own, with only plain paths and the short options `-f -i -n -v` (and `-p` for `cp`), is judged by where each file lands, so `cp build/app.js .` and `cp opencode.json copy.json` pass; with anything else on the line (quotes, a variable, another option, a second command) or a `workdir` in the call the strict check stays and may stop a harmless one. The folders and links are read before the command runs; if something changes them in between, the answer may be wrong.
 - **Interpreter code from stdin** (heredoc, here-string, pipe) uses the same keyword heuristic as `-c`/`-e`; code assembled at runtime, or read from a file, is not seen.
 - **Loose cases:** shell functions and aliases, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, `osascript`, `xcrun`, and `apply_patch` paths containing spaces.
+- **A command that would take too much work to inspect is blocked** with the rule `depth`, for example dozens of nested `find -exec` or many `cd` that shells read in different ways. A permit does not cover this block; split the command instead.
 - **`cd`/`pushd` tracking is linear and approximate.** It follows literal targets in order, also inside `sh -c`; targets that are variables, globs, `cd -` or `popd` make later relative writes blocked. Branches and subshell scoping are not modelled (a `cd` inside `( )` is assumed to persist), and a shell function or script that changes directory is not seen.
 - **List arguments of agent tools** are read only from the keys `filePaths`, `file_paths`, `paths` and `files`; other shapes are not inspected.
 - **Patch headers** are matched per line (`*** Add/Update/Delete File:`, `*** Move to:`, indented or not); paths that contain a newline or are written in another form are not seen.
-- **Any command, wrapper option or archive tool not listed here may change directory or write files without being detected; treat this plugin as a tripwire, not a sandbox.** Directory changes are understood only for `cd`, `pushd`, `env -C`/`--chdir` and `sudo -D`/`--chdir`; extraction is understood only for `tar` and `unzip` (other archive tools such as `7z`, `cpio`, `ditto` or `bsdtar` are not).
+- **Any command, wrapper option or archive tool not listed here may change directory or write files without being detected; treat this plugin as a tripwire, not a sandbox.** Directory changes are understood only for `cd`, `pushd`, `env -C`/`--chdir` and `sudo -D`/`--chdir`, and for the `workdir` of the shell tool (a relative one is tried from the project folder and from the folder OpenCode runs in); extraction is understood only for `tar` and `unzip` (other archive tools such as `7z`, `cpio`, `ditto` or `bsdtar` are not).
   (Extraction without a target folder is also blocked in any folder when a relative protected name such as `opencode.json` is configured, because it may land there.)
 - Moving or overwriting instead of deleting (`mv x /dev/null`, `> file` truncation of unprotected files), and `git reset --hard` or `git checkout -- .`, which are not blocked.
 - Recursive search over a directory that happens to contain secrets (`grep -r KEY .`).

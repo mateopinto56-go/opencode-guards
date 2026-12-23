@@ -511,6 +511,11 @@ test("an invalid config is reported with the file and the key", async () => {
   await hookWithConfig(new URL("../examples/guards.config.example.json", import.meta.url).pathname);
 });
 
+test("the example config keeps every default protection", () => {
+  const example = JSON.parse(readFileSync(new URL("../examples/guards.config.example.json", import.meta.url), "utf8"));
+  for (const key of ["secretPatterns", "protectedPaths"]) assert.deepEqual(DEFAULT_CONFIG[key].filter((e) => !example[key].includes(e)), [], key);
+});
+
 test("a permit whose expires is not a number is rejected and left in place", () => {
   const f = join(mkdtempSync(join(tmpdir(), "g-")), "permit.json");
   const later = Date.now() + 60000;
@@ -562,4 +567,10 @@ test("a cd in a here-string stays in that shell, and one after time does not", (
   const ctx = { cwd, extraProtected: [join(cwd, "permit.json")] };
   for (const c of ["cd out; zsh <<< 'cd /tmp'; tee ../permit.json", "time cd out; env cd /tmp; tee ../permit.json"]) blocked(c, "protected-path", undefined, ctx);
   for (const c of ["zsh <<< 'cd /tmp'; tee notes.json", "time cd out; tee notes.json"]) allowed(c, undefined, ctx);
+});
+
+test("a long option of sudo or flock that takes no value does not hide the command", () => {
+  for (const c of ["sudo --a rm x", "sudo --askpass rm x", "flock --s /l rm x", "flock --shared /l rm x"]) blocked(c, "delete");
+  for (const c of ["sudo --a cat .env", "flock --s /l cat .env"]) blocked(c, "secrets");
+  for (const c of ["sudo --a ls", "flock --s /l ls"]) allowed(c);
 });
