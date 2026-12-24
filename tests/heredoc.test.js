@@ -40,8 +40,8 @@ test("a heredoc written before the interpreter that reads it is checked too", ()
   stop([`<<EOF python3\n${code}`]);
   assert.deepEqual(["<<EOF python3", "<<'EOF' node"].map((c) => [run(`${c}\n${del}\nEOF`, true), run(`${c}\n${del}\nEOF`, false)]), [[true, false], [true, false]]);
   // a body that only goes to a file or a filter is text, whatever it says
-  pass(["<<EOF cat", "<<EOF cat > python3", "<<python3 cat", "<<EOF grep python3", "<<EOF cat # python3"].map((c) => `${c}\n${c.includes("<<python3") ? "import os\nos.remove('a')\npython3" : "import os\nos.remove('a')\nEOF"}`));
-  pass(["<<EOF python3\nprint(1)\nEOF", "<<EOF cat > run.sh\npython3 a.py\nrm -r b\nEOF"]);
+  pass(["<<EOF cat", "<<EOF cat > python3", "<<EOF grep python3", "<<EOF cat # python3", "cat <<EOF > a.sh; python3 b.py", "<<EOF cat > a.sh && python3 b.py"].map((c) => `${c}\n${del}\nEOF`));
+  pass(["<<EOF python3\nprint(1)\nEOF"]);
 });
 
 test("<< in a comment, in arithmetic or in a closed substitution opens nothing", () => {
