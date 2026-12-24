@@ -263,15 +263,15 @@ export function lex(input, read = MAIN_READING, cut = cutByPattern(String(input 
 }
 
 export function normalize(words, chdirs = []) {
-  let w = [...words];
+  let w = [...words], s = 0; // s: where the command starts now; copying the rest for each wrapper took time that grew with the square
   outer: for (;;) {
-    while (w.length && ASSIGN.test(w[0])) w.shift();
-    if (!w.length) return w;
-    if (RESERVED.has(w[0])) { w.shift(); continue; }
-    const base = basename(w[0]);
-    if (!Object.hasOwn(WRAPPERS, base)) return w;
+    while (s < w.length && ASSIGN.test(w[s])) s++;
+    if (s >= w.length) return [];
+    if (RESERVED.has(w[s])) { s++; continue; }
+    const base = basename(w[s]);
+    if (!Object.hasOwn(WRAPPERS, base)) return w.slice(s);
     if (base === "watch" || base === "parallel" || base === "flock") {
-      let i = 1, cmdString;
+      let i = s + 1, cmdString;
       while (i < w.length) {
         const x = w[i];
         if (x === "--") { i++; break; }
@@ -285,12 +285,12 @@ export function normalize(words, chdirs = []) {
       }
       let rest = w.slice(i);
       if (base === "parallel") { const k = rest.findIndex((y) => y === ":::" || y === "::::"); if (k >= 0) rest = rest.slice(0, k); }
-      w = ["sh", "-c", cmdString !== undefined ? cmdString : rest.join(" ")];
+      w = ["sh", "-c", cmdString !== undefined ? cmdString : rest.join(" ")]; s = 0;
       continue;
     }
-    if (base === "command" && /^-p?[vV]$/.test(w[1] === "-p" ? w[2] : w[1])) return []; // only looks the name up
+    if (base === "command" && /^-p?[vV]$/.test(w[s + 1] === "-p" ? w[s + 2] : w[s + 1])) return []; // only looks the name up
     const withArg = WRAPPERS[base];
-    let i = 1;
+    let i = s + 1;
     while (i < w.length) {
       const x = w[i];
       if (x === "--") { i++; break; }
@@ -301,7 +301,7 @@ export function normalize(words, chdirs = []) {
           const inline = x.startsWith("--") ? sp[1] : sp[2];
           const used = inline !== undefined && inline !== "" ? 1 : 2;
           const payload = used === 1 ? inline : w[i + 1] ?? "";
-          w = ["sh", "-c", [payload, ...w.slice(i + used)].join(" ")];
+          w = ["sh", "-c", [payload, ...w.slice(i + used)].join(" ")]; s = 0;
           continue outer;
         }
       }
@@ -315,7 +315,7 @@ export function normalize(words, chdirs = []) {
     }
     if (base === "timeout" && i < w.length) i++;
     if (base === "chrt" && /^\d+$/.test(w[i] || "")) i++;
-    w = w.slice(i);
+    s = i;
   }
 }
 
@@ -609,6 +609,17 @@ function checkCmd(w, x, depth) {
   return null;
 }
 
+// The path stops at the next pipe or heredoc mark, which starts a match of its own: the same answers, in time that grows with the length.
+const TO_INTERPRETER = /(?:<<|\|)\s*(?:(?:sudo|env|nohup|time)\s+)*(?:(?:[^\s|<]|<(?!<))*\/)?(?:python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/;
+const INTERPRETER = /\b(?:python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/;
+function feedsInterpreter(str) {
+  if (TO_INTERPRETER.test(str)) return true;
+  return str.split(/[|;&\n]/).some((part) => {
+    const m = INTERPRETER.exec(part);
+    return m !== null && part.includes("<<", m.index + m[0].length);
+  });
+}
+
 function checkString(str, x, depth = 0) {
   if (depth > 8 && x.allow !== "depth") return hit("depth", "command nesting is too deep to inspect");
   // several readings of one command often hold the same inner string: from the same folder its answer is the same
@@ -620,7 +631,7 @@ function checkString(str, x, depth = 0) {
   if (depth === 0) x.limit = 200000 + 40 * size;
   x.work += size + 20;
   if (x.work > x.limit) return TOO_MUCH;
-  if (/(<<|\|)\s*(?:(?:sudo|env|nohup|time)\s+)*(?:\S*\/)?(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/.test(str) || /\b(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b[^|;&\n]*<</.test(str)) {
+  if (feedsInterpreter(String(str))) {
     if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
   }
@@ -726,7 +737,7 @@ export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
   }
   const patchText = input?.patchText ?? input?.patch_text ?? input?.patch;
   if (typeof patchText === "string") {
-    for (const m of patchText.matchAll(/^\s*\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm)) fields.push(m[1]);
+    for (const m of patchText.matchAll(/^[^\S\n\r\u2028\u2029]*\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(\S(?:.*\S)?)/gm)) fields.push(m[1]);
   }
   if (["read", "write", "edit", "multiedit", "patch", "apply_patch", "grep", "glob", "list"].includes(t)) {
     for (const p of fields) {
