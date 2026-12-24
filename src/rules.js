@@ -609,6 +609,17 @@ function checkCmd(w, x, depth) {
   return null;
 }
 
+// The path stops at the next pipe or heredoc mark, which starts a match of its own: the same answers, in time that grows with the length.
+const TO_INTERPRETER = /(?:<<|\|)\s*(?:(?:sudo|env|nohup|time)\s+)*(?:(?:[^\s|<]|<(?!<))*\/)?(?:python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/;
+const INTERPRETER = /\b(?:python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/;
+function feedsInterpreter(str) {
+  if (TO_INTERPRETER.test(str)) return true;
+  return str.split(/[|;&\n]/).some((part) => {
+    const m = INTERPRETER.exec(part);
+    return m !== null && part.includes("<<", m.index + m[0].length);
+  });
+}
+
 function checkString(str, x, depth = 0) {
   if (depth > 8 && x.allow !== "depth") return hit("depth", "command nesting is too deep to inspect");
   // several readings of one command often hold the same inner string: from the same folder its answer is the same
@@ -620,7 +631,7 @@ function checkString(str, x, depth = 0) {
   if (depth === 0) x.limit = 200000 + 40 * size;
   x.work += size + 20;
   if (x.work > x.limit) return TOO_MUCH;
-  if (/(<<|\|)\s*(?:(?:sudo|env|nohup|time)\s+)*(?:\S*\/)?(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b/.test(str) || /\b(python[23]?|node(?:js)?|ruby|perl|php|deno|bun)\b[^|;&\n]*<</.test(str)) {
+  if (feedsInterpreter(String(str))) {
     if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
     if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
   }
@@ -726,7 +737,7 @@ export function evaluate(tool, input, cfg = DEFAULT_CONFIG, ctx = {}) {
   }
   const patchText = input?.patchText ?? input?.patch_text ?? input?.patch;
   if (typeof patchText === "string") {
-    for (const m of patchText.matchAll(/^\s*\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm)) fields.push(m[1]);
+    for (const m of patchText.matchAll(/^[^\S\n\r\u2028\u2029]*\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(\S(?:.*\S)?)/gm)) fields.push(m[1]);
   }
   if (["read", "write", "edit", "multiedit", "patch", "apply_patch", "grep", "glob", "list"].includes(t)) {
     for (const p of fields) {

@@ -72,3 +72,27 @@ test("an inner string seen before still moves the shell", () => {
   for (const command of ["eval 'cd .opencode' 2>x; tee a.js", "eval 'cd .opencode' &>z; eval 'cd ..' >! y; eval 'cd .opencode'; tee a.js"])
     assert.equal(evaluate("bash", { command }).rule, "protected-path", command);
 });
+
+test("the time grows with the length of the command, not with its square", () => {
+  // each of these took between 1 and 4 seconds, and four times as much for twice the length
+  const started = process.hrtime.bigint();
+  for (const s of ["|!", "<<", "/|"]) evaluate("bash", { command: "echo " + s.repeat(40000) });
+  evaluate("bash", { command: "echo " + "node ".repeat(20000) });
+  for (const patchText of ["\n".repeat(80000) + "x", "*** Move to:" + "a ".repeat(40000)]) evaluate("apply_patch", { patchText });
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.ok(ms < 3000, `${Math.round(ms)} ms`);
+});
+
+test("code sent to an interpreter is still found after pipes, paths and heredoc marks", () => {
+  const code = "import os; os.remove('a')";
+  for (const command of [
+    `echo "${code}" | python3`, `echo "${code}" | sudo env /usr/bin/python3 -`, `echo "${code}" | "/opt/a|b/"/bin/python3`,
+    `python3 <<EOF\n${code}\nEOF`, `echo a | node; python3 - x <<EOF\n${code}\nEOF`,
+  ]) assert.equal(inTime(command).block, true, command);
+});
+
+test("a patch header is read with spaces around the path, and on the next line", () => {
+  for (const head of ["*** Update File: .env", "  *** Move to:   .env  \r", "\n\n*** Add File:\n.env"]) {
+    assert.equal(evaluate("apply_patch", { patchText: head + "\n" }).rule, "secrets", JSON.stringify(head));
+  }
+});
