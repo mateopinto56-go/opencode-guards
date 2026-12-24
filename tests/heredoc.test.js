@@ -34,6 +34,16 @@ test("a heredoc body is checked when something runs it", () => {
   pass([`cat <<sh\n${HIT}\nsh`, `cat <<'EOF'\nit's $(${HIT})\nEOF`, `cat <<EOF\nit's \\$(${HIT})\nEOF`]);
 });
 
+test("a heredoc written before the interpreter that reads it is checked too", () => {
+  const code = "open('opencode.json', 'w').write('x')", del = "import os\nos.remove('a')";
+  stop(["<<EOF python3", "<<'EOF' python3 -", "<<EOF >out.txt python3", "ls; <<EOF python3", "<<EOF sudo python3", "<<EOF A=1 /usr/bin/python3", "(<<EOF python3)", "ls\n<<-EOF python3", "<<A <<EOF python3\nx\nA"].map((c) => `${c}\n${code}\nEOF`));
+  stop([`<<EOF python3\n${code}`]);
+  assert.deepEqual(["<<EOF python3", "<<'EOF' node"].map((c) => [run(`${c}\n${del}\nEOF`, true), run(`${c}\n${del}\nEOF`, false)]), [[true, false], [true, false]]);
+  // a body that only goes to a file or a filter is text, whatever it says
+  pass(["<<EOF cat", "<<EOF cat > python3", "<<python3 cat", "<<EOF grep python3", "<<EOF cat # python3"].map((c) => `${c}\n${c.includes("<<python3") ? "import os\nos.remove('a')\npython3" : "import os\nos.remove('a')\nEOF"}`));
+  pass(["<<EOF python3\nprint(1)\nEOF", "<<EOF cat > run.sh\npython3 a.py\nrm -r b\nEOF"]);
+});
+
 test("<< in a comment, in arithmetic or in a closed substitution opens nothing", () => {
   stop([`ls # <<EOF\n${HIT}\nEOF`, `# see <<'EOF'\n${HIT}\nEOF`, `ls;# <<EOF\n${HIT}\nEOF`, `echo $((1<<n))\n${HIT}\nn`, `(( v = 1<<n ))\n${HIT}\nn`, `echo "a $((1<<n))"\n${HIT}\nn`, `echo $(( (1<<n) + 1 ))\n${HIT}\nn`,
     `echo $[1<<n]\n${HIT}\nn`, `echo \`ls # <<EOF\`\n${HIT}\nEOF`, `echo $(cat <<EOF)\n${HIT}\nEOF`]);
