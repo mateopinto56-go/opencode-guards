@@ -114,16 +114,19 @@ function closing(s, from, { word, dash, quoted, inSub }) {
 }
 
 // "<<EOF python3": the command may also come after the heredoc it reads.
-const RUNS_CODE = /^(?:.*\/)?(?:python[23]?|node(?:js)?|ruby|perl|php|deno|bun)$/;
+const RUNS_CODE = /^(?:.*\/)?(?:python[\d.]*|node(?:js)?|ruby|perl|php|deno|bun)$/;
 function runsCode(line) {
-  return line.split(/[|;&()`]/).some((part) => {
+  // "2>&1" does not end the command, and a quoted word is one word
+  const flat = line.replace(/\\\n/g, " ").replace(/&>>?|[<>]&/g, ">").replace(/"[^"]*"|'[^']*'/g, (q) => (q.includes("<<") ? q : q.slice(1, -1).replace(/[\s|;&()`]/g, "_")));
+  return flat.split(/[|;&()`]/).some((part) => {
     if (!part.includes("<<")) return false; // the body goes to another command
     const words = part.split(/\s+/).filter(Boolean);
     let i = 0;
-    // skip what may come before the command: redirections, variables and wrappers
+    // skip what may come before the command: redirections, variables, shell words, and wrappers with their options
     for (; i < words.length; i++) {
       if (/^\d*[<>]+$/.test(words[i])) i++;
-      else if (!/^(?:\d*[<>]|\w+=|(?:sudo|env|nohup|time)$)/.test(words[i])) break;
+      else if (/^-[ugCT]$/.test(words[i])) i++; // sudo -u NAME
+      else if (!/^(?:\d*[<>]|\w+\+?=|-|\d+[smhd]?$|(?:!|\{|if|then|elif|else|while|until|do)$|(?:.*\/)?(?:sudo|doas|env|nohup|time|command|exec|nice|timeout|stdbuf)$)/.test(words[i])) break;
     }
     return RUNS_CODE.test(words[i] ?? "");
   });
