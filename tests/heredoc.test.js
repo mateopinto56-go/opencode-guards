@@ -44,6 +44,17 @@ test("a heredoc written before the interpreter that reads it is checked too", ()
   pass(["<<EOF python3\nprint(1)\nEOF"]);
 });
 
+test("what may come between that heredoc and the interpreter does not hide it", () => {
+  const body = "\nimport os\nos.remove('a')\nEOF";
+  const reads = ["<<EOF 2>&1 python3", "<<EOF &>out python3", "<<EOF &>>out python3", "<<EOF > \"a b\" python3", "<<EOF A=\"x y\" python3", "<<EOF A='x; y' python3", "<<EOF PATH+=:x python3",
+    "<<EOF sudo -u me python3", "<<EOF sudo -E python3", "<<EOF /usr/bin/sudo python3", "<<EOF python3.12", "<<EOF \"python3\"", "<<EOF env -i python3", "<<EOF timeout 5 python3", "<<EOF nice -n 5 python3",
+    "{ <<EOF python3; }", "if <<EOF python3; then ls; fi", "! <<EOF python3", "<<EOF \\\npython3"];
+  assert.deepEqual(reads.filter((c) => !run(c + body, true)), []);
+  pass(reads.map((c) => `${c}\nprint(1)\nEOF`));
+  // the text goes to another command, or is a list of names
+  pass(["<<EOF cat > \"python3\"", "<<EOF cat 2>&1; python3 a.py", "<<EOF grep \"a; python3\"", "<<EOF sudo -u python3 cat", "<<EOF tee python3.12", "<<EOF xargs python3", "<<EOF python3-config"].map((c) => c + body));
+});
+
 test("<< in a comment, in arithmetic or in a closed substitution opens nothing", () => {
   stop([`ls # <<EOF\n${HIT}\nEOF`, `# see <<'EOF'\n${HIT}\nEOF`, `ls;# <<EOF\n${HIT}\nEOF`, `echo $((1<<n))\n${HIT}\nn`, `(( v = 1<<n ))\n${HIT}\nn`, `echo "a $((1<<n))"\n${HIT}\nn`, `echo $(( (1<<n) + 1 ))\n${HIT}\nn`,
     `echo $[1<<n]\n${HIT}\nn`, `echo \`ls # <<EOF\`\n${HIT}\nEOF`, `echo $(cat <<EOF)\n${HIT}\nEOF`]);
