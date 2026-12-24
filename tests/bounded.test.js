@@ -96,3 +96,11 @@ test("a patch header is read with spaces around the path, and on the next line",
     assert.equal(evaluate("apply_patch", { patchText: head + "\n" }).rule, "secrets", JSON.stringify(head));
   }
 });
+
+test("many wrappers in a row are read in time that grows with their number", () => {
+  const started = process.hrtime.bigint();
+  for (const s of ["sudo ", "env A=1 ", "sudo -u x "]) assert.equal(evaluate("bash", { command: s.repeat(40000) + "ls" }).block, false);
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.ok(ms < 2500, `${Math.round(ms)} ms`);
+  assert.equal(evaluate("bash", { command: "sudo env A=1 nohup ".repeat(5000) + "cat .env" }).rule, "secrets");
+});

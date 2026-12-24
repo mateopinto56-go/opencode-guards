@@ -263,15 +263,15 @@ export function lex(input, read = MAIN_READING, cut = cutByPattern(String(input 
 }
 
 export function normalize(words, chdirs = []) {
-  let w = [...words];
+  let w = [...words], s = 0; // s: where the command starts now; copying the rest for each wrapper took time that grew with the square
   outer: for (;;) {
-    while (w.length && ASSIGN.test(w[0])) w.shift();
-    if (!w.length) return w;
-    if (RESERVED.has(w[0])) { w.shift(); continue; }
-    const base = basename(w[0]);
-    if (!Object.hasOwn(WRAPPERS, base)) return w;
+    while (s < w.length && ASSIGN.test(w[s])) s++;
+    if (s >= w.length) return [];
+    if (RESERVED.has(w[s])) { s++; continue; }
+    const base = basename(w[s]);
+    if (!Object.hasOwn(WRAPPERS, base)) return w.slice(s);
     if (base === "watch" || base === "parallel" || base === "flock") {
-      let i = 1, cmdString;
+      let i = s + 1, cmdString;
       while (i < w.length) {
         const x = w[i];
         if (x === "--") { i++; break; }
@@ -285,12 +285,12 @@ export function normalize(words, chdirs = []) {
       }
       let rest = w.slice(i);
       if (base === "parallel") { const k = rest.findIndex((y) => y === ":::" || y === "::::"); if (k >= 0) rest = rest.slice(0, k); }
-      w = ["sh", "-c", cmdString !== undefined ? cmdString : rest.join(" ")];
+      w = ["sh", "-c", cmdString !== undefined ? cmdString : rest.join(" ")]; s = 0;
       continue;
     }
-    if (base === "command" && /^-p?[vV]$/.test(w[1] === "-p" ? w[2] : w[1])) return []; // only looks the name up
+    if (base === "command" && /^-p?[vV]$/.test(w[s + 1] === "-p" ? w[s + 2] : w[s + 1])) return []; // only looks the name up
     const withArg = WRAPPERS[base];
-    let i = 1;
+    let i = s + 1;
     while (i < w.length) {
       const x = w[i];
       if (x === "--") { i++; break; }
@@ -301,7 +301,7 @@ export function normalize(words, chdirs = []) {
           const inline = x.startsWith("--") ? sp[1] : sp[2];
           const used = inline !== undefined && inline !== "" ? 1 : 2;
           const payload = used === 1 ? inline : w[i + 1] ?? "";
-          w = ["sh", "-c", [payload, ...w.slice(i + used)].join(" ")];
+          w = ["sh", "-c", [payload, ...w.slice(i + used)].join(" ")]; s = 0;
           continue outer;
         }
       }
@@ -315,7 +315,7 @@ export function normalize(words, chdirs = []) {
     }
     if (base === "timeout" && i < w.length) i++;
     if (base === "chrt" && /^\d+$/.test(w[i] || "")) i++;
-    w = w.slice(i);
+    s = i;
   }
 }
 
