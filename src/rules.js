@@ -113,11 +113,30 @@ function closing(s, from, { word, dash, quoted, inSub }) {
   return null;
 }
 
+// "<<EOF python3": the command may also come after the heredoc it reads.
+const RUNS_CODE = /^(?:.*\/)?(?:python[\d.]*|node(?:js)?|ruby|perl|php|deno|bun)$/;
+function runsCode(line) {
+  // "2>&1" does not end the command, and a quoted word is one word
+  const flat = line.replace(/\\\n/g, " ").replace(/&>>?|[<>]&/g, ">").replace(/"[^"]*"|'[^']*'/g, (q) => (q.includes("<<") ? q : q.slice(1, -1).replace(/[\s|;&()`]/g, "_")));
+  return flat.split(/[|;&()`]/).some((part) => {
+    if (!part.includes("<<")) return false; // the body goes to another command
+    const words = part.split(/\s+/).filter(Boolean);
+    let i = 0;
+    // skip what may come before the command: redirections, variables, shell words, and wrappers with their options
+    for (; i < words.length; i++) {
+      if (/^\d*[<>]+$/.test(words[i])) i++;
+      else if (/^-[ugCT]$/.test(words[i])) i++; // sudo -u NAME
+      else if (!/^(?:\d*[<>]|\w+\+?=|-|\d+[smhd]?$|(?:!|\{|if|then|elif|else|while|until|do)$|(?:.*\/)?(?:sudo|doas|env|nohup|time|command|exec|nice|timeout|stdbuf)$)/.test(words[i])) break;
+    }
+    return RUNS_CODE.test(words[i] ?? "");
+  });
+}
+
 // Read the heredocs as a shell does. Returns null when that takes too much work.
 // "every" also takes for a heredoc a "<<" that seems to be in a comment, in an arithmetic expression or in a closed $( ).
 const live = (top) => !top || top === "(" || top === "$(" || top === "`";
 function cutHeredocs(s, every) {
-  const subs = [], stack = [], lost = new Set(), most = 1e7 + 200 * s.length;
+  const subs = [], codes = [], stack = [], lost = new Set(), most = 1e7 + 200 * s.length;
   let done = "", cur = "", kept = 0; // text ready, line being read, and first character not copied yet
   let said = ""; // the line without its delimiters: "<<sh" is not a shell
   let pending = [], cost = 0, rest = false;
@@ -157,12 +176,14 @@ function cutHeredocs(s, every) {
       if (!every && !live(stack.at(-1))) continue;
       cur += s.slice(kept, i);
       const shell = pending.length > 0 && FEEDS_SHELL.test(said + s.slice(kept, i));
+      const code = pending.length > 0 && runsCode(cur);
       let end = i;
       for (const doc of pending) {
         const key = [doc.dash, doc.quoted, doc.inSub, doc.word].join(), from = end + 1;
         const at = lost.has(key) ? null : closing(s, from, doc);
         if (!lost.has(key)) cost += (at ? at.end : s.length) - from;
         if (cost > most) return null;
+        if (code && !lost.has(key)) codes.push(s.slice(from, at ? Math.max(from, at.start - 1) : s.length));
         // without its delimiter the body is all that follows: those lines are still read as commands
         if (!at) { lost.add(key); if (!doc.real || doc.quoted || rest) continue; rest = true; }
         const body = s.slice(from, at ? Math.max(from, at.start - 1) : s.length);
@@ -194,7 +215,7 @@ function cutHeredocs(s, every) {
     if (ch === "#" && fresh) { stack.push("#"); continue; }
     fresh = /[\s;&|<>]/.test(ch);
   }
-  return { src: done + cur + s.slice(kept), subs, cost };
+  return { src: done + cur + s.slice(kept), subs, codes, cost };
 }
 
 // Shells disagree on some redirections: "&>" is one operator in bash and zsh and two in a plain sh, and ">!" is one only in zsh.
@@ -642,6 +663,10 @@ function checkString(str, x, depth = 0) {
   const from = x.at, ends = [], done = new Set();
   for (const cut of cuts) {
     x.work += (cut.cost ?? 0) / 50;
+    for (const code of cut.codes ?? []) {
+      if (x.c.blockDelete && CODE_DELETE.test(code)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
+      if (x.codeTouchesProtected(code)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
+    }
     const id = JSON.stringify([cut.src, cut.subs]);
     if (done.has(id)) continue;
     done.add(id);
