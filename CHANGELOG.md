@@ -2,6 +2,33 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [v0.2.3](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.2.3) - 2026-12-26
+
+### Security fix: code from a heredoc written before the interpreter was not checked
+
+**Affected.** v0.2.2 and earlier versions. **Please update.**
+
+### What was wrong.
+
+- `python3 <<EOF` was checked and `<<EOF python3` was not, although a shell runs both the same way. Code that deletes files, or writes to a protected path, could get through like that. The guard now also reads the most common redirections, variables and wrappers before the interpreter, such as `>out`, `A=1`, `sudo`, `env` and `timeout 5`.
+- `python3 2>&1 <<EOF`, `python3 &>out <<EOF` and `python3 - "a;b" <<EOF` were not checked either, and now are.
+- Some very long commands took seconds to check. One of 80 KB made of `<<` took more than 3 seconds and now takes less than 0.1, with the same answer.
+
+### What still gets through.
+
+Less common forms are still not seen: `<<EOF timeout -s KILL 5 python3`, `<<EOF >| out python3`, `<<EOF A=$(date) python3`, a here-string written before the interpreter (`<<< "code" python3`) and a heredoc after a group (`{ python3; } <<EOF`).
+
+### You may also notice.
+
+Some harmless commands are now blocked, as they already were with `python3 <<EOF`: a heredoc whose text mentions a delete call such as `os.remove`, or a protected file next to a word like `open`.
+
+### What to do.
+
+1. Update to v0.2.3. If you cloned the repository, run `git pull` in that folder. If you installed it with npm, run the install command in the README again.
+2. Restart OpenCode so that it loads the new version.
+
+These guards stop common mistakes; they are not a sandbox. See "Limits" in the README.
+
 ## [v0.2.2](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.2.2) - 2026-12-23
 
 ### Security fix: some writes and commands that the guards should block could get through
