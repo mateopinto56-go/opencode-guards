@@ -456,7 +456,8 @@ test("zip -m / --move deletes the originals and counts as a delete", () => {
 
 // ---- more shells ----
 test("csh and tcsh run -c strings and heredocs like the other shells", () => {
-  for (const c of ["csh -c 'rm x'", "tcsh -c 'rm x'", "fish -c 'rm x'", "ksh -c 'rm x'", "fish <<EOF\nrm x\nEOF", "csh <<EOF\nrm x\nEOF", "tcsh <<EOF\nrm x\nEOF", "zsh <<EOF\nrm x\nEOF", "dash <<EOF\nrm x\nEOF", "ksh <<EOF\nrm x\nEOF", "tcsh <<< 'rm x'"]) blocked(c, "delete");
+  for (const c of ["csh -c 'rm x'", "tcsh -c 'rm x'", "fish -c 'rm x'", "ksh -c 'rm x'", "fish <<EOF\nrm x\nEOF", "csh <<EOF\nrm x\nEOF", "tcsh <<EOF\nrm x\nEOF", "zsh <<EOF\nrm x\nEOF", "dash <<EOF\nrm x\nEOF", "ksh <<EOF\nrm x\nEOF", "tcsh <<< 'rm x'", "fish <<-EOF\nrm x\nEOF"]) blocked(c, "delete");
+  blocked("fish <<EOF\ncat .env\nEOF", "secrets");
   allowed("tcsh -c 'echo hi'");
   allowed("tcsh <<EOF\necho hi\nEOF");
 });
