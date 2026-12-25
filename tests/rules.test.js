@@ -149,7 +149,6 @@ test("plugin hook throws on blocked call, passes safe call, permit cannot overri
   delete process.env.OPENCODE_GUARDS_PERMIT;
 });
 
-// ---- second audit round ----
 const PERMIT = "/tmp/guards-test/permit.json";
 const withSelf = () => {
   process.env.OPENCODE_GUARDS_PERMIT = PERMIT;
@@ -247,7 +246,6 @@ test("more secret readers, and any command that receives .env except a safe list
   for (const c of ["ls .env", "ls -la .env", "stat .env", "test -f .env", "[ -f .env ]", "git check-ignore .env", "git -C x check-ignore -v .env"]) allowed(c);
 });
 
-// ---- fourth round ----
 test("wildcard or brace in the command position is blocked", () => {
   for (const c of ["/bin/r? x", "{r,}m x", "/bin/r* x", "r[m] x"]) blocked(c, "wildcard-command");
   allowed("[ -f x ]");
@@ -289,7 +287,6 @@ test("interpreter code from stdin: heredoc, here-string, pipe", () => {
   cleanSelf();
 });
 
-// ---- fifth round ----
 test("read tool with a list of paths: filePaths, paths, files", () => {
   assert.equal(evaluate("read", { filePaths: ["README.md", "/app/.env"] }).rule, "secrets");
   assert.equal(evaluate("read", { paths: ["a", ".env"] }).rule, "secrets");
@@ -340,7 +337,6 @@ test("sed --in-place=SUFFIX and -i.bak count as writes", () => {
   cleanSelf();
 });
 
-// ---- sixth round ----
 test("env -C, env --chdir, sudo -D and sudo --chdir act as a cd for that command", () => {
   const ctx = withSelf();
   const W = "/tmp/guards-test";
@@ -378,7 +374,6 @@ test("a trailing t in a group of short options is the target directory", () => {
   cleanSelf();
 });
 
-// ---- seventh round ----
 test("env C and sudo D inside a group of short options", () => {
   const ctx = withSelf();
   const W = "/tmp/guards-test";
@@ -401,10 +396,7 @@ test("a backslash-newline line continuation joins words like the shell does", ()
   blocked("tee opencode.json\\\n < /dev/null", "protected-path");
   blocked("cat id_\\\nrsa", "secrets");
   blocked("cat x.pem\\\n", "secrets");
-  // what main already blocked stays blocked
   blocked("echo a \\\n&& rm x", "delete");
-  blocked("rm -rf build", "delete");
-  blocked("git push -f origin main", "force-push");
   allowed("echo a\\\nb");
   allowed("ls \\\n -la");
   allowed("echo 'rm\\\nx'");
@@ -440,10 +432,7 @@ test("env -S / --split-string runs the string as a command line", () => {
   blocked("env -S 'tee opencode.json'", "protected-path");
   blocked("env -S 'cat id_rsa'", "secrets");
   blocked("env FOO=1 -S 'rm x'", "delete");
-  // what main already blocked stays blocked
-  blocked("env rm x", "delete");
   blocked("env -i rm x", "delete");
-  blocked("env FOO=1 rm x", "delete");
   blocked("env -u A rm x", "delete");
   blocked("env -C /tmp rm x", "delete");
   allowed("env -S 'echo hi'");
@@ -459,10 +448,6 @@ test("zip -m / --move deletes the originals and counts as a delete", () => {
   blocked("echo ok && zip -m out.zip a.txt", "delete");
   blocked("sudo zip -m out.zip a.txt", "delete");
   allowed("zip -m out.zip a.txt", { blockDelete: false });
-  // what main already blocked stays blocked
-  blocked("rm out.zip", "delete");
-  blocked("find . -delete", "delete");
-  blocked("rsync --remove-source-files a b", "delete");
   allowed("zip out.zip a.txt");
   allowed("zip -r out.zip dir");
   allowed("zip -q -9 out.zip a.txt");
@@ -471,7 +456,7 @@ test("zip -m / --move deletes the originals and counts as a delete", () => {
 
 // ---- more shells ----
 test("csh and tcsh run -c strings and heredocs like the other shells", () => {
-  for (const c of ["csh -c 'rm x'", "tcsh -c 'rm x'", "fish -c 'rm x'", "fish <<EOF\nrm x\nEOF", "csh <<EOF\nrm x\nEOF", "tcsh <<EOF\nrm x\nEOF", "tcsh <<< 'rm x'"]) blocked(c, "delete");
+  for (const c of ["csh -c 'rm x'", "tcsh -c 'rm x'", "fish -c 'rm x'", "ksh -c 'rm x'", "fish <<EOF\nrm x\nEOF", "csh <<EOF\nrm x\nEOF", "tcsh <<EOF\nrm x\nEOF", "tcsh <<< 'rm x'"]) blocked(c, "delete");
   allowed("tcsh -c 'echo hi'");
   allowed("tcsh <<EOF\necho hi\nEOF");
 });

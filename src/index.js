@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluate, DEFAULT_CONFIG } from "./rules.js";
+import { evaluate } from "./rules.js";
 import { consumePermit } from "./permit.js";
 
 export { evaluate, consumePermit };
@@ -10,12 +10,8 @@ const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 
 function loadConfig() {
   const file = process.env.OPENCODE_GUARDS_CONFIG;
-  if (!file) return DEFAULT_CONFIG;
+  if (!file) return;
   if (!existsSync(file)) throw new Error(`[guards] config file not found: ${file}`);
-  return { ...DEFAULT_CONFIG, ...readConfig(file) };
-}
-
-function readConfig(file) {
   const bad = (what) => { throw new Error(`[guards] invalid config ${file}: ${what}`); };
   let cfg;
   try { cfg = JSON.parse(readFileSync(file, "utf8")); } catch (e) { bad(`not valid JSON (${e.message})`); }
