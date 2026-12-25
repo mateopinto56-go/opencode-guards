@@ -10,17 +10,14 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 
 ### What was wrong.
 
-- `python3 <<EOF` was checked and `<<EOF python3` was not, although a shell runs both the same way. Code that deletes files, or writes to a protected path, could get through like that. The guard now also reads the most common redirections, variables and wrappers before the interpreter, such as `>out`, `A=1`, `sudo`, `env` and `timeout 5`.
+- `python3 <<EOF` was checked and `<<EOF python3` was not, although a shell runs both the same way. Code that deletes files, or writes to a protected path, could get through like that. It is now checked, also with `>out`, `A=1`, `sudo`, `env` or `timeout 5` before the interpreter.
 - `python3 2>&1 <<EOF`, `python3 &>out <<EOF` and `python3 - "a;b" <<EOF` were not checked either, and now are.
-- Some very long commands took seconds to check. One of 80 KB made of `<<` took more than 3 seconds and now takes less than 0.1, with the same answer.
+- Some very long commands took seconds to check. One of 80 KB made of `<<` took about 3 seconds and now takes less than 0.1.
 
-### What still gets through.
+### What to know.
 
-Less common forms are still not seen: `<<EOF timeout -s KILL 5 python3`, `<<EOF >| out python3`, `<<EOF A=$(date) python3`, a here-string written before the interpreter (`<<< "code" python3`) and a heredoc after a group (`{ python3; } <<EOF`).
-
-### You may also notice.
-
-Some harmless commands are now blocked, as they already were with `python3 <<EOF`: a heredoc whose text mentions a delete call such as `os.remove`, or a protected file next to a word like `open`.
+- Only the usual ways to write the command are read. Others still get through, for example `| timeout 5 python3` or `python3 2>&1 <<< "code"`.
+- A harmless command can now be blocked if the text of one of these heredocs mentions a delete call, such as `os.remove`, or a protected file. It was already so with `python3 <<EOF`.
 
 ### What to do.
 
