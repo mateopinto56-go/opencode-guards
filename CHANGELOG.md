@@ -67,7 +67,7 @@ These guards stop common mistakes; they are not a sandbox. See "Limits" in the R
 
 ### What to do.
 
-1. Update to v0.2.1. With npm: `npm install @mateopinto56-go/opencode-guards@0.2.1`. If you cloned the repository, run `git pull` in that folder.
+1. Update to the latest version, as described under Install in the README. The package is not on npmjs.com. If you cloned the repository, run `git pull` in that folder.
 2. Restart OpenCode so that it loads the new version.
 3. Check that your OpenCode configuration, the guards configuration and the plugin folder are as you left them.
 
