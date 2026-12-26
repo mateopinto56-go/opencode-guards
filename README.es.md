@@ -11,6 +11,22 @@ Plugin pequeño y configurable de barreras de seguridad para [OpenCode](https://
 
 Una persona puede permitir una acción bloqueada creando un archivo de permiso de un solo uso y con caducidad (nunca para rutas protegidas). Las escrituras al archivo del permiso, a la configuración, a la carpeta del plugin y a la propia configuración de OpenCode (`opencode.json`, `.opencode`, `~/.config/opencode`) se bloquean por defecto en write, edit, apply_patch, redirecciones y escritores *listados* de shell, y código en línea de intérpretes. Esto **reduce el riesgo** de que un agente se dé permiso a sí mismo; **no es una garantía absoluta** (ver Límites).
 
+## Pruébalo con una sola orden
+
+```sh
+npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
+```
+
+Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 no instala desde GitHub sin `--allow-git=root`. La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. Esto solo lo instala: no bloquea nada hasta que añadas esa ruta a `plugin` en tu `opencode.json`.
+
+Para ver cómo responde una regla sin OpenCode, como en la grabación (solo evalúa el texto, no sube nada):
+
+```sh
+node --input-type=module -e 'import { evaluate } from "./node_modules/@mateopinto56-go/opencode-guards/src/rules.js"; console.log(evaluate("bash", { command: "git push --force origin main" }))'
+```
+
+![Terminal: se instala el paquete y una regla responde block: true al texto de un git push forzado](docs/demo.gif)
+
 ## Instalación
 
 ```sh
@@ -54,7 +70,7 @@ Saltos conocidos que quedan:
 - Programas que leen o borran por su cuenta: scripts (`bash script.sh`, `make`, scripts de paquetes), `python script.py`, binarios compilados, editores, alias y ganchos de `git`.
 - **Solo se desenvuelven los envoltorios y herramientas listados arriba.** Cualquier otro (`strace`, `ssh host cmd`, `docker run`, variantes de `find ... -exec` no mostradas, ejecutores propios) no se inspecciona.
 - **Un script guardado en un archivo** puede hacer todo lo que el agente podría escribir ahí, incluso editar el permiso, la configuración o el plugin. Escribir el archivo no se bloquea salvo que su ruta esté protegida, y ejecutarlo es opaco para este plugin.
-- **El código de un intérprete** (`-c`, `-e` o la entrada estándar: heredoc, here-string, pipe) solo se detecta por palabras clave: un borrado (`os.remove`, `rmSync`, ...) o una ruta protegida junto a una palabra de escritura. El código armado en tiempo de ejecución, o leído de un archivo, no se ve.
+- **El código de un intérprete** (`-c`, `-e` o la entrada estándar: heredoc, here-string, pipe) solo se detecta por palabras clave: un borrado (`os.remove`, `rmSync`, ...) o una ruta protegida junto a una palabra de escritura. El código armado en tiempo de ejecución, o leído de un archivo, no se ve. Solo se leen las formas habituales de escribir la orden; otras pasan, por ejemplo `| timeout 5 python3` o `python3 2>&1 <<< "código"`.
 - Ofuscación que el analizador no resuelve: variables (`$CMD x`), escapes `$'...'`, construir cadenas, `echo 'rm x' | sh`, comandos decodificados desde base64, nombres de comando leídos de archivos.
 - **Comodines y llaves fuera de la posición del comando** (`cat .en?`, `> perm*.json`) no se expanden; solo se bloquea un comodín en la posición del comando (`/bin/r? x`, `{r,}m x`).
 - **Escritores que no están en la lista.** Solo se revisan como escritores los listados (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Los demás pasan: `sed w`, `awk` con redirección, `ditto`, `patch`, `git apply`, `git checkout` o `git restore` sobre los archivos del plugin.

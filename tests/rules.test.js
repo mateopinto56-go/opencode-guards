@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./tmp.js";
 import { join } from "node:path";
 import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
 import { consumePermit } from "../src/permit.js";

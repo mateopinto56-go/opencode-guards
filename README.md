@@ -11,6 +11,22 @@ A small, configurable guard-rail plugin for [OpenCode](https://opencode.ai). Bef
 
 A human can allow one blocked action by creating a one-use, expiring permit file (never for protected paths). Writes to the permit file, the config file, the plugin folder and OpenCode's own configuration (`opencode.json`, `.opencode`, `~/.config/opencode`) are blocked by default for write, edit, apply_patch, shell redirects and *listed* writers, and inline interpreter code. This **reduces the risk** that an agent grants itself permission; it is **not an absolute guarantee** (see Limits).
 
+## Try it with one command
+
+```sh
+npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
+```
+
+Run it in your project's root folder. It needs git, but no account. npm 12 refuses to install from GitHub without `--allow-git=root`. The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. This only installs it: nothing is blocked until you add that path to `plugin` in your `opencode.json`.
+
+To see a rule answer without OpenCode, as in the recording (it only evaluates the text, it does not push):
+
+```sh
+node --input-type=module -e 'import { evaluate } from "./node_modules/@mateopinto56-go/opencode-guards/src/rules.js"; console.log(evaluate("bash", { command: "git push --force origin main" }))'
+```
+
+![Terminal: the package is installed and a rule answers block: true to the text of a forced git push](docs/demo.gif)
+
 ## Install
 
 ```sh
@@ -54,7 +70,7 @@ Known bypasses that remain:
 - Programs that read or delete on their own: scripts (`bash script.sh`, `make`, package scripts), `python script.py`, compiled binaries, editors, `git` aliases and hooks.
 - **Wrappers and tools are unwrapped only if they are listed above.** Anything else (`strace`, `ssh host cmd`, `docker run`, `find ... -exec` variants not shown, custom runners) is not looked into.
 - **A script saved to a file** can do anything the agent could write there, including editing the permit, the config or the plugin. Writing the file is not blocked unless its path is protected, and running it is opaque to this plugin.
-- **Interpreter code** (`-c`, `-e` or stdin: heredoc, here-string, pipe) is matched only by keywords: a delete (`os.remove`, `rmSync`, ...), or a protected path next to a write-like word. Code assembled at runtime, or read from a file, is not seen.
+- **Interpreter code** (`-c`, `-e` or stdin: heredoc, here-string, pipe) is matched only by keywords: a delete (`os.remove`, `rmSync`, ...), or a protected path next to a write-like word. Code assembled at runtime, or read from a file, is not seen. Only the usual ways to write the command are read; others pass, for example `| timeout 5 python3` or `python3 2>&1 <<< "code"`.
 - Obfuscation the lexer cannot resolve: variables (`$CMD x`), `$'...'` escapes, string building, `echo 'rm x' | sh`, base64-decoded commands, command names from files.
 - **Wildcards and braces beyond the command position** (`cat .en?`, `> perm*.json`) are not expanded; only a wildcard in the command position (`/bin/r? x`, `{r,}m x`) is blocked.
 - **Writers that are not listed.** Only the listed tools are checked as writers (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Others pass: `sed w`, `awk` with redirection, `ditto`, `patch`, `git apply`, `git checkout` or `git restore` over the plugin files.
