@@ -17,7 +17,7 @@ A human can allow one blocked action by creating a one-use, expiring permit file
 npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
 ```
 
-It needs no account. npm 12 refuses to install from GitHub without `--allow-git=root`. The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. This only installs it: nothing is blocked until you add that path to `plugin` in your `opencode.json`.
+Run it in your project's root folder. It needs git, but no account. npm 12 refuses to install from GitHub without `--allow-git=root`. The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. This only installs it: nothing is blocked until you add that path to `plugin` in your `opencode.json`.
 
 To see a rule answer without OpenCode, as in the recording (it only evaluates the text, it does not push):
 
@@ -25,7 +25,7 @@ To see a rule answer without OpenCode, as in the recording (it only evaluates th
 node --input-type=module -e 'import { evaluate } from "./node_modules/@mateopinto56-go/opencode-guards/src/rules.js"; console.log(evaluate("bash", { command: "git push --force origin main" }))'
 ```
 
-![Terminal: the package is installed and its rules block a forced git push](docs/demo.gif)
+![Terminal: the package is installed and a rule answers block: true to the text of a forced git push](docs/demo.gif)
 
 ## Install
 

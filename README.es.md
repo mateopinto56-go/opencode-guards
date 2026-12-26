@@ -17,7 +17,7 @@ Una persona puede permitir una acción bloqueada creando un archivo de permiso d
 npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
 ```
 
-No pide cuenta. npm 12 no instala desde GitHub sin `--allow-git=root`. La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. Esto solo lo instala: no bloquea nada hasta que añadas esa ruta a `plugin` en tu `opencode.json`.
+Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 no instala desde GitHub sin `--allow-git=root`. La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. Esto solo lo instala: no bloquea nada hasta que añadas esa ruta a `plugin` en tu `opencode.json`.
 
 Para ver cómo responde una regla sin OpenCode, como en la grabación (solo evalúa el texto, no sube nada):
 
@@ -25,7 +25,7 @@ Para ver cómo responde una regla sin OpenCode, como en la grabación (solo eval
 node --input-type=module -e 'import { evaluate } from "./node_modules/@mateopinto56-go/opencode-guards/src/rules.js"; console.log(evaluate("bash", { command: "git push --force origin main" }))'
 ```
 
-![Terminal: se instala el paquete y sus reglas bloquean un git push forzado](docs/demo.gif)
+![Terminal: se instala el paquete y una regla responde block: true al texto de un git push forzado](docs/demo.gif)
 
 ## Instalación
 
