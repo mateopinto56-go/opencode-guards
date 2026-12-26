@@ -11,6 +11,22 @@ Plugin pequeño y configurable de barreras de seguridad para [OpenCode](https://
 
 Una persona puede permitir una acción bloqueada creando un archivo de permiso de un solo uso y con caducidad (nunca para rutas protegidas). Las escrituras al archivo del permiso, a la configuración, a la carpeta del plugin y a la propia configuración de OpenCode (`opencode.json`, `.opencode`, `~/.config/opencode`) se bloquean por defecto en write, edit, apply_patch, redirecciones y escritores *listados* de shell, y código en línea de intérpretes. Esto **reduce el riesgo** de que un agente se dé permiso a sí mismo; **no es una garantía absoluta** (ver Límites).
 
+## Pruébalo con una sola orden
+
+```sh
+npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
+```
+
+No pide cuenta. npm 12 no instala desde GitHub sin `--allow-git=root`. La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. Esto solo lo instala: no bloquea nada hasta que añadas esa ruta a `plugin` en tu `opencode.json`.
+
+Para ver cómo responde una regla sin OpenCode, como en la grabación (solo evalúa el texto, no sube nada):
+
+```sh
+node --input-type=module -e 'import { evaluate } from "./node_modules/@mateopinto56-go/opencode-guards/src/rules.js"; console.log(evaluate("bash", { command: "git push --force origin main" }))'
+```
+
+![Terminal: se instala el paquete y sus reglas bloquean un git push forzado](docs/demo.gif)
+
 ## Instalación
 
 ```sh
