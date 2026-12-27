@@ -11,14 +11,14 @@ export const DEFAULT_CONFIG = {
 };
 
 const WRAPPERS = {
-  sudo: ["--chdir", "-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t"], doas: ["-u", "-C"],
-  env: ["--chdir", "-u", "-C", "-S"], command: [], builtin: [], nohup: [], exec: ["-a"], time: ["-f", "-o"],
+  sudo: ["-u", "-g", "-h", "-p", "-C", "-R", "-T", "-U", "-r", "-t"], doas: ["-u", "-C"],
+  env: ["-u"], command: [], builtin: [], nohup: [], exec: ["-a"], time: ["-f", "-o"],
   nice: ["-n"], ionice: ["-c", "-n", "-p"], timeout: ["-k", "-s"], stdbuf: ["-i", "-o", "-e"], setsid: [], busybox: [],
   xargs: ["-I", "-n", "-L", "-P", "-s", "-E", "-d", "-a", "-R", "-S"],
-  caffeinate: ["-t", "-w"], chrt: [], flock: [], watch: [], parallel: [],
+  caffeinate: ["-t", "-w"], chrt: [], flock: ["-w", "--timeout", "-E", "--conflict-exit-code"], watch: ["-n", "--interval"],
+  parallel: ["-j", "--jobs", "-n", "-N", "-S", "-a", "--sshlogin", "--results", "--colsep", "-L", "-l", "--delimiter", "-d"],
 };
 const RESERVED = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "for", "case", "esac", "{", "}", "!", "coproc", "select"]);
-const OPT_ARGS = { watch: ["-n", "--interval"], parallel: ["-j", "--jobs", "-n", "-N", "-S", "-a", "--sshlogin", "--results", "--colsep", "-L", "-l", "--delimiter", "-d"], flock: ["-w", "--timeout", "-E", "--conflict-exit-code"] };
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh"]);
 const DELETERS = new Set(["rm", "rmdir", "unlink", "shred", "srm"]);
 const SAFE_WITH_SECRETS = new Set(["ls", "stat", "test", "[", "[["]);
@@ -297,7 +297,7 @@ export function normalize(words, chdirs = []) {
         const x = w[i];
         if (x === "--") { i++; break; }
         if (base === "flock" && (x === "-c" || x === "--command") && w[i + 1] !== undefined) { cmdString = w[i + 1]; i += 2; continue; }
-        if (x.startsWith("-") && x.length > 1) { i += OPT_ARGS[base].includes(x) ? 2 : 1; continue; }
+        if (x.startsWith("-") && x.length > 1) { i += WRAPPERS[base].includes(x) ? 2 : 1; continue; }
         break;
       }
       if (base === "flock" && cmdString === undefined) {
@@ -626,7 +626,6 @@ function checkCmd(w, x, depth) {
   if (x.allow !== "secrets" && cmd === "security" && /find-generic-password|find-internet-password|dump-keychain/.test(args.join(" "))) return hit("secrets", "keychain reads are blocked");
   const inPlace = (cmd === "sed" || cmd === "perl") && args.some((a) => /^-[a-zA-Z]*i/.test(a) || /^--in-place(=.*)?$/.test(a));
   if ((WRITERS.has(cmd) || inPlace) && args.some((a) => x.prot(a))) return hit("protected-path", "modifying a protected path is blocked");
-  if (inPlace && args.some((a) => x.secret(a))) return hit("secrets", "editing a secret file is blocked");
   return null;
 }
 
@@ -641,6 +640,11 @@ function feedsInterpreter(str) {
   });
 }
 
+function stdinCode(code, x) {
+  if (x.c.blockDelete && CODE_DELETE.test(code)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
+  return x.codeTouchesProtected(code) ? hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked") : null;
+}
+
 function checkString(str, x, depth = 0) {
   if (depth > 8 && x.allow !== "depth") return hit("depth", "command nesting is too deep to inspect");
   // several readings of one command often hold the same inner string: from the same folder its answer is the same
@@ -652,10 +656,8 @@ function checkString(str, x, depth = 0) {
   if (depth === 0) x.limit = 200000 + 40 * size;
   x.work += size + 20;
   if (x.work > x.limit) return TOO_MUCH;
-  if (feedsInterpreter(String(str))) {
-    if (x.c.blockDelete && CODE_DELETE.test(str)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
-    if (x.codeTouchesProtected(str)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
-  }
+  const inCode = feedsInterpreter(String(str)) && stdinCode(str, x);
+  if (inCode) return inCode;
   const text = String(str ?? ""), cuts = text.includes("<<") ? [cutHeredocs(text, false), cutHeredocs(text, true)] : [];
   if (cuts.includes(null)) return TOO_MUCH;
   cuts.unshift(cutByPattern(text));
@@ -664,8 +666,8 @@ function checkString(str, x, depth = 0) {
   for (const cut of cuts) {
     x.work += (cut.cost ?? 0) / 50;
     for (const code of cut.codes ?? []) {
-      if (x.c.blockDelete && CODE_DELETE.test(code)) return hit("delete", "interpreter code from stdin that deletes files is blocked");
-      if (x.codeTouchesProtected(code)) return hit("protected-path", "interpreter code from stdin that writes to a protected path is blocked");
+      const v = stdinCode(code, x);
+      if (v) return v;
     }
     const id = JSON.stringify([cut.src, cut.subs]);
     if (done.has(id)) continue;

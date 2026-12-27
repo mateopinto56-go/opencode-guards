@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
+import { tmpdir } from "./tmp.js";
 import { join } from "node:path";
 import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
 
