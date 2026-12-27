@@ -4,40 +4,39 @@ English | [Español](README.es.md)
 
 > **OpenCode 2 does not load this plugin, so it blocks nothing there.** OpenCode 2.6.7 skips the plugin path given below and logs a warning (`configured plugin path must be a directory`). [Plugins written for version 1 do not run in version 2](https://opencode.ai/docs/build/plugins/migrate-v1/), and this one is written for version 1 (1.18.29 or newer). Check yours with `opencode --version`.
 
-A small, configurable guard-rail plugin for [OpenCode](https://opencode.ai). Before a tool runs it can block:
+A safety net for [OpenCode](https://opencode.ai) 1, not a sandbox: once added to `opencode.json`, it can block `rm`, forced `git push` and reads of `.env` before they run ([Limits](#limits)).
 
-- `rm` / `rmdir` / `unlink` (pointing to a recoverable alternative such as `safe-trash`);
+![Terminal: the rules answer BLOCKED to rm -rf ~/Documents, git push --force origin main and cat .env, and allowed to npm test](docs/demo.gif)
+
+The recording asks the default rules about four commands, as text. Nothing is run. To repeat it, with Node 20 or newer:
+
+```sh
+git clone https://github.com/mateopinto56-go/opencode-guards.git && cd opencode-guards
+node examples/ask.mjs 'rm -rf ~/Documents' 'git push --force origin main' 'cat .env' 'npm test'
+```
+
+## What it can block
+
+- `rm`, `rmdir` and `unlink` (it suggests `safe-trash`, which is not included);
 - forced `git push` (any remote, any branch, including `--force-with-lease`);
-- reading or sending secret files (`.env`, keys, keychain dumps);
-- writes to protected paths.
+- reading or sending `.env`, `id_rsa`, `.pem`, `.p12` and `credentials.json`. Other keys, such as `id_ed25519`, are **not** covered unless you add them to `secretPatterns`, [keeping the default entries](#configuration);
+- writes to protected paths. By default, common writes to its own files and to OpenCode's configuration are blocked.
 
-A human can allow one blocked action by creating a one-use, expiring permit file (never for protected paths). Writes to the permit file, the config file, the plugin folder and OpenCode's own configuration (`opencode.json`, `.opencode`, `~/.config/opencode`) are blocked by default for write, edit, apply_patch, shell redirects and *listed* writers, and inline interpreter code. This **reduces the risk** that an agent grants itself permission; it is **not an absolute guarantee** (see Limits).
+An agent can still get around this, for example with a script ([Limits](#limits)). A person can allow one blocked action, but never a protected path, with a [permit file](#configuration).
 
-## Try it with one command
+## Install
 
 ```sh
 npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
 ```
 
-Run it in your project's root folder. It needs git, but no account. npm 12 refuses to install from GitHub without `--allow-git=root`. The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`. This only installs it: nothing is blocked until you add that path to `plugin` in your `opencode.json`.
+Run it in your project's root folder. It needs git, but no account. npm 12 needs `--allow-git=root` for this. Then add the plugin to your `opencode.json`; until you do and restart OpenCode, nothing is blocked:
 
-To see a rule answer without OpenCode, as in the recording (it only evaluates the text, it does not push):
-
-```sh
-node --input-type=module -e 'import { evaluate } from "./node_modules/@mateopinto56-go/opencode-guards/src/rules.js"; console.log(evaluate("bash", { command: "git push --force origin main" }))'
+```json
+{ "plugin": ["./node_modules/@mateopinto56-go/opencode-guards/src/index.js"] }
 ```
 
-![Terminal: the package is installed and a rule answers block: true to the text of a forced git push](docs/demo.gif)
-
-## Install
-
-```sh
-git clone https://github.com/mateopinto56-go/opencode-guards.git
-```
-
-Add the plugin path to your OpenCode config (see `examples/opencode.example.json`). Requires Node 20+, no other dependencies.
-
-In `examples/opencode.example.json`, `./path/to/opencode-guards` is a placeholder: replace it with the folder where you cloned this repository.
+If you cloned the repository, use the path to its `src/index.js` instead. Requires Node 20+, no other dependencies.
 
 Releases are also published to GitHub Packages. The registry asks you to log in even for public packages: use your GitHub username and a personal access token (classic) with `read:packages` as the password ([GitHub docs](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry)).
 
@@ -50,7 +49,7 @@ The plugin path is then `./node_modules/@mateopinto56-go/opencode-guards/src/ind
 
 ## Configuration
 
-Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want. Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":1900000000000}`; it is renamed after its first use. `expires` is a number: Unix time in milliseconds.
+Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want. Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":TIME}`; it is renamed after its first use. Set both variables before starting OpenCode; the permit file can be created later. `TIME` is a number, Unix time in milliseconds: `node -p "Date.now() + 600000"` prints the one for ten minutes from now.
 
 ## Example
 
@@ -64,7 +63,7 @@ evaluate("bash", { command: "git push --force origin main" });
 
 ## Limits
 
-This plugin is a **pattern-based safety net, not isolation**. It parses the command text; it cannot see what a program does once it runs. Treat it as one layer: combine it with OpenCode's native permissions (ask/deny rules for tools and commands) and run untrusted work inside a sandbox (container, VM or restricted user).
+**Not a sandbox:** it reads the text of the command, not what a program does once it runs. Treat it as one layer: combine it with OpenCode's native permissions (ask/deny rules for tools and commands) and run untrusted work inside a sandbox (container, VM or restricted user).
 
 What it covers: wrapper prefixes (`sudo`, `doas`, `env`, `command`, `nice`, `ionice`, `chrt`, `xargs`, `time`, `nohup`, `timeout`, `stdbuf`, `caffeinate`, `flock`, `watch`, `parallel`), shell reserved words (`if`, `then`, `do`, `while`, `{ }`, `!`, `case`...) so every command in a body is checked, executable paths, `$( )`, backticks, `( )`, `bash -c`/`sh -c`/`zsh -c`/`dash -c` (also with `--`), `eval`, here-strings and heredocs fed to a shell, `find -delete` and `-exec rm`, `git clean`, `git rm -r`, `rsync --delete` and its variants, any forced or destructive `git push` (`--force`, `--force-with-lease`, `+ref`, `--mirror`, `--prune`, `--delete`, `:branch`; also `git -C x push`, any remote), readers and copiers of secret files (plus any command that receives a secret file, except `ls`, `stat`, `test`, `[` and `git check-ignore`), redirections (`>`, `>>`) and writers into protected paths (relative paths and `..` are resolved, symlinks followed), inline `python`/`node`/`ruby`/`perl`/`php`/`deno` code that writes to a protected path, and the agent's own read/grep/glob/write/edit/apply_patch tools (every path in a patch: Add, Update, Delete and Move to). The permit file, the `OPENCODE_GUARDS_CONFIG` file, the plugin's `src/` folder, `opencode.json`, `.opencode` and `~/.config/opencode` are protected by default; setting `protectedPaths` in your config replaces those last three defaults (the permit, config and plugin stay protected). A permit never overrides a protected-path block.
 
@@ -77,7 +76,7 @@ Known bypasses that remain:
 - **Wildcards and braces beyond the command position** (`cat .en?`, `> perm*.json`) are not expanded; only a wildcard in the command position (`/bin/r? x`, `{r,}m x`) is blocked.
 - **Writers that are not listed.** Only the listed tools are checked as writers (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Others pass: `sed w`, `awk` with redirection, `ditto`, `patch`, `git apply`, `git checkout` or `git restore` over the plugin files.
 - **Folder destinations are checked only for `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` and `unzip -d`** (last operand or option value). Other tools, indirect paths and symlink tricks pass; renaming a parent folder is checked only for `mv`. A `cp` or `mv` written on its own, with only plain paths and the short options `-f -i -n -v` (and `-p` for `cp`), is judged by where each file lands, so `cp build/app.js .` and `cp opencode.json copy.json` pass; with anything else on the line (quotes, a variable, another option, a second command) or a `workdir` in the call the strict check stays and may stop a harmless one. The folders and links are read before the command runs; if something changes them in between, the answer may be wrong.
-- **Loose cases:** shell functions and aliases, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, `osascript`, `xcrun`, and `apply_patch` paths containing spaces.
+- **Loose cases:** aliases, shell functions that receive the command (`f(){ "$@"; }; f rm x`), the first command after `function f {` or `coproc f {` on the same line (`function f { rm x; }; f`), `git send-pack --force`, `git update-ref -d`, `rm$IFS./x`, other capitals on disks that ignore case, as macOS does by default (`GIT push --force`, `OPENCODE.JSON`), `osascript`, `xcrun`, and `apply_patch` paths containing spaces.
 - **A command that would take too much work to inspect is blocked** with the rule `depth`, for example dozens of nested `find -exec` or many `cd` that shells read in different ways. A permit does not cover this block; split the command instead.
 - **`cd`/`pushd` tracking is linear and approximate.** It follows literal targets in order, also inside `sh -c`; targets that are variables, globs, `cd -` or `popd` make later relative writes blocked. Branches and subshell scoping are not modelled (a `cd` inside `( )` is assumed to persist), and a shell function or script that changes directory is not seen.
 - **List arguments of agent tools** are read only from the keys `filePaths`, `file_paths`, `paths` and `files`; other shapes are not inspected.
