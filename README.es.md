@@ -8,7 +8,7 @@ Una red de seguridad para [OpenCode](https://opencode.ai) 1, no un aislamiento: 
 
 ![Terminal, en inglés: las reglas responden BLOCKED a rm -rf ~/Documents, git push --force origin main y cat .env, y allowed a npm test](docs/demo.gif)
 
-La grabación pregunta a las reglas por cuatro órdenes, como texto. No se ejecuta nada. Para repetirla, con Node 20 o posterior:
+La grabación pregunta a las reglas de fábrica por cuatro órdenes, como texto. No se ejecuta nada. Para repetirla, con Node 20 o posterior:
 
 ```sh
 git clone https://github.com/mateopinto56-go/opencode-guards.git && cd opencode-guards
@@ -19,7 +19,7 @@ node examples/ask.mjs 'rm -rf ~/Documents' 'git push --force origin main' 'cat .
 
 - `rm`, `rmdir` y `unlink` (propone `safe-trash`, que no viene incluido);
 - `git push` forzado (cualquier remoto y rama, incluido `--force-with-lease`);
-- leer o enviar `.env`, `id_rsa`, `.pem`, `.p12` y `credentials.json`. Otras llaves, como `id_ed25519`, **no** están cubiertas si no las añades a `secretPatterns`;
+- leer o enviar `.env`, `id_rsa`, `.pem`, `.p12` y `credentials.json`. Otras llaves, como `id_ed25519`, **no** están cubiertas si no las añades a `secretPatterns`, [conservando las de fábrica](#configuración);
 - escrituras en rutas protegidas. Por defecto se frenan las escrituras habituales en sus propios archivos y en la configuración de OpenCode.
 
 Un agente todavía puede esquivarlo, por ejemplo con un script ([Límites](#límites)). Una persona puede permitir una acción bloqueada, pero nunca una ruta protegida, con un [archivo de permiso](#configuración).
@@ -30,7 +30,7 @@ Un agente todavía puede esquivarlo, por ejemplo con un script ([Límites](#lím
 npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
 ```
 
-Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 necesita `--allow-git=root` para esto. Después añade el plugin a tu `opencode.json`; hasta entonces no bloquea nada:
+Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 necesita `--allow-git=root` para esto. Después añade el plugin a tu `opencode.json`; hasta que lo hagas y reinicies OpenCode no bloquea nada:
 
 ```json
 { "plugin": ["./node_modules/@mateopinto56-go/opencode-guards/src/index.js"] }
@@ -76,7 +76,7 @@ Saltos conocidos que quedan:
 - **Comodines y llaves fuera de la posición del comando** (`cat .en?`, `> perm*.json`) no se expanden; solo se bloquea un comodín en la posición del comando (`/bin/r? x`, `{r,}m x`).
 - **Escritores que no están en la lista.** Solo se revisan como escritores los listados (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Los demás pasan: `sed w`, `awk` con redirección, `ditto`, `patch`, `git apply`, `git checkout` o `git restore` sobre los archivos del plugin.
 - **Los destinos que son una carpeta solo se revisan en `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` y `unzip -d`** (último operando o valor de la opción). Otras herramientas, rutas indirectas y trucos con enlaces simbólicos pasan; renombrar la carpeta padre solo se revisa en `mv`. Un `cp` o `mv` escrito solo, con rutas simples y las opciones cortas `-f -i -n -v` (y `-p` en `cp`), se juzga por dónde cae cada archivo, así que `cp build/app.js .` y `cp opencode.json copia.json` pasan; con cualquier otra cosa en la línea (comillas, una variable, otra opción, una segunda orden) o con un `workdir` en la llamada queda la revisión estricta y puede frenar una inofensiva. Las carpetas y los enlaces se leen antes de que corra la orden; si algo los cambia entretanto, la respuesta puede ser incorrecta.
-- **Casos sueltos:** funciones y alias de shell, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, `osascript`, `xcrun` y rutas de `apply_patch` con espacios.
+- **Casos sueltos:** funciones y alias de shell, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, otras mayúsculas en discos que no las distinguen, como los de macOS por defecto (`GIT push --force`, `OPENCODE.JSON`), `osascript`, `xcrun` y rutas de `apply_patch` con espacios.
 - **Un comando que costaría demasiado revisar se bloquea** con la regla `depth`, por ejemplo decenas de `find -exec` anidados o muchos `cd` que cada shell lee de una forma. Un permiso no cubre este bloqueo; divide el comando.
 - **El seguimiento de `cd`/`pushd` es lineal y aproximado.** Sigue los destinos literales en orden, también dentro de `sh -c`; los destinos que son variables, comodines, `cd -` o `popd` hacen que se bloqueen las escrituras relativas posteriores. No modela ramas ni el alcance de subshells (se supone que un `cd` dentro de `( )` persiste), y no ve una función o script de shell que cambie de directorio.
 - **Los argumentos de lista de las herramientas del agente** se leen solo de las claves `filePaths`, `file_paths`, `paths` y `files`; otras formas no se inspeccionan.

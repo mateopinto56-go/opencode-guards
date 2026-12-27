@@ -1,4 +1,4 @@
-// Asks the rules about each command you pass, as text. Nothing is run.
+// Asks the default rules, not your config, about each command you pass, as text. Nothing is run.
 //   node examples/ask.mjs 'rm -rf ~/Documents' 'npm test'
 import { evaluate } from "../src/rules.js";
 

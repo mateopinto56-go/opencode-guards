@@ -8,7 +8,7 @@ A safety net for [OpenCode](https://opencode.ai) 1, not a sandbox: once added to
 
 ![Terminal: the rules answer BLOCKED to rm -rf ~/Documents, git push --force origin main and cat .env, and allowed to npm test](docs/demo.gif)
 
-The recording asks the rules about four commands, as text. Nothing is run. To repeat it, with Node 20 or newer:
+The recording asks the default rules about four commands, as text. Nothing is run. To repeat it, with Node 20 or newer:
 
 ```sh
 git clone https://github.com/mateopinto56-go/opencode-guards.git && cd opencode-guards
@@ -19,7 +19,7 @@ node examples/ask.mjs 'rm -rf ~/Documents' 'git push --force origin main' 'cat .
 
 - `rm`, `rmdir` and `unlink` (it suggests `safe-trash`, which is not included);
 - forced `git push` (any remote, any branch, including `--force-with-lease`);
-- reading or sending `.env`, `id_rsa`, `.pem`, `.p12` and `credentials.json`. Other keys, such as `id_ed25519`, are **not** covered unless you add them to `secretPatterns`;
+- reading or sending `.env`, `id_rsa`, `.pem`, `.p12` and `credentials.json`. Other keys, such as `id_ed25519`, are **not** covered unless you add them to `secretPatterns`, [keeping the default entries](#configuration);
 - writes to protected paths. By default, common writes to its own files and to OpenCode's configuration are blocked.
 
 An agent can still get around this, for example with a script ([Limits](#limits)). A person can allow one blocked action, but never a protected path, with a [permit file](#configuration).
@@ -30,7 +30,7 @@ An agent can still get around this, for example with a script ([Limits](#limits)
 npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
 ```
 
-Run it in your project's root folder. It needs git, but no account. npm 12 needs `--allow-git=root` for this. Then add the plugin to your `opencode.json`; until you do, nothing is blocked:
+Run it in your project's root folder. It needs git, but no account. npm 12 needs `--allow-git=root` for this. Then add the plugin to your `opencode.json`; until you do and restart OpenCode, nothing is blocked:
 
 ```json
 { "plugin": ["./node_modules/@mateopinto56-go/opencode-guards/src/index.js"] }
@@ -76,7 +76,7 @@ Known bypasses that remain:
 - **Wildcards and braces beyond the command position** (`cat .en?`, `> perm*.json`) are not expanded; only a wildcard in the command position (`/bin/r? x`, `{r,}m x`) is blocked.
 - **Writers that are not listed.** Only the listed tools are checked as writers (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Others pass: `sed w`, `awk` with redirection, `ditto`, `patch`, `git apply`, `git checkout` or `git restore` over the plugin files.
 - **Folder destinations are checked only for `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` and `unzip -d`** (last operand or option value). Other tools, indirect paths and symlink tricks pass; renaming a parent folder is checked only for `mv`. A `cp` or `mv` written on its own, with only plain paths and the short options `-f -i -n -v` (and `-p` for `cp`), is judged by where each file lands, so `cp build/app.js .` and `cp opencode.json copy.json` pass; with anything else on the line (quotes, a variable, another option, a second command) or a `workdir` in the call the strict check stays and may stop a harmless one. The folders and links are read before the command runs; if something changes them in between, the answer may be wrong.
-- **Loose cases:** shell functions and aliases, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, `osascript`, `xcrun`, and `apply_patch` paths containing spaces.
+- **Loose cases:** shell functions and aliases, `git send-pack --force`, `git update-ref -d`, `rm${IFS}x`, other capitals on disks that ignore case, as macOS does by default (`GIT push --force`, `OPENCODE.JSON`), `osascript`, `xcrun`, and `apply_patch` paths containing spaces.
 - **A command that would take too much work to inspect is blocked** with the rule `depth`, for example dozens of nested `find -exec` or many `cd` that shells read in different ways. A permit does not cover this block; split the command instead.
 - **`cd`/`pushd` tracking is linear and approximate.** It follows literal targets in order, also inside `sh -c`; targets that are variables, globs, `cd -` or `popd` make later relative writes blocked. Branches and subshell scoping are not modelled (a `cd` inside `( )` is assumed to persist), and a shell function or script that changes directory is not seen.
 - **List arguments of agent tools** are read only from the keys `filePaths`, `file_paths`, `paths` and `files`; other shapes are not inspected.
