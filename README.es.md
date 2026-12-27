@@ -2,6 +2,8 @@
 
 # opencode-guards
 
+> **OpenCode 2 no carga este plugin, así que allí no bloquea nada.** OpenCode 2.6.7 se salta la ruta del plugin indicada abajo y deja un aviso en su registro (`configured plugin path must be a directory`). [Los plugins escritos para la versión 1 no funcionan en la 2](https://opencode.ai/docs/build/plugins/migrate-v1/) (en inglés), y este está escrito para la 1 (1.18.29 o posterior). Mira la tuya con `opencode --version`.
+
 Plugin pequeño y configurable de barreras de seguridad para [OpenCode](https://opencode.ai). Antes de ejecutar una herramienta puede bloquear:
 
 - `rm` / `rmdir` / `unlink` (indicando una alternativa recuperable como `safe-trash`);
