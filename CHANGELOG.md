@@ -8,7 +8,7 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 
 - The plugin now runs in OpenCode 2 (tested with 2.6.7) with the same rules, settings and permit file. Before, OpenCode 2 skipped it and nothing was blocked there.
 - OpenCode 2 needs its own line in `opencode.json`: `plugins`, with the folder of the package. The line for OpenCode 1 does not change.
-- OpenCode 2 does not pass the variables of your terminal to the plugin: set `OPENCODE_GUARDS_CONFIG` and `OPENCODE_GUARDS_PERMIT` with `opencode service set env NAME VALUE`. Without them, the default rules apply. Do it yourself: the plugin blocks that command when the agent runs it.
+- OpenCode 2 works from a background service. Once it is running, it does not get the variables of your terminal: set `OPENCODE_GUARDS_CONFIG` and `OPENCODE_GUARDS_PERMIT` with `opencode service set env NAME VALUE`, then run `opencode service start`. Without them, the default rules apply. Do it yourself: the plugin blocks `set env` for those two when the agent runs it.
 - The whole folder of the plugin is protected now, not only `src/`: OpenCode 2 reads its `package.json` to know which file to load. If the project you open is the same clone the plugin is loaded from, OpenCode can no longer write in it.
 - `package.json` now lists what can be imported: the package itself and the files in `src/`. Any other path inside the package stops working with `import` and `require`, and so does `require` of one of those files without its `.js`.
 
