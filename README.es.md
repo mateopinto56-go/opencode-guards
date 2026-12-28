@@ -2,9 +2,9 @@
 
 # opencode-guards
 
-> **OpenCode 2 no carga este plugin, así que allí no bloquea nada.** OpenCode 2.6.7 se salta la ruta del plugin indicada abajo y deja un aviso en su registro (`configured plugin path must be a directory`). [Los plugins escritos para la versión 1 no funcionan en la 2](https://opencode.ai/docs/build/plugins/migrate-v1/) (en inglés), y este está escrito para la 1 (1.18.29 o posterior). Mira la tuya con `opencode --version`.
+> **OpenCode 2 necesita la v0.3.0 o posterior, y su propia línea en `opencode.json`** ([Instalación](#instalación)). No carga la v0.2.3 ni las anteriores, así que allí esas no bloquean nada. Mira tu versión con `opencode --version`.
 
-Una red de seguridad para [OpenCode](https://opencode.ai) 1, no un aislamiento: una vez añadida a `opencode.json`, puede frenar `rm`, `git push` forzado y la lectura de `.env` antes de que se ejecuten ([Límites](#límites)).
+Una red de seguridad para [OpenCode](https://opencode.ai) 1 y 2, no un aislamiento: una vez añadida a `opencode.json`, puede frenar `rm`, `git push` forzado y la lectura de `.env` antes de que se ejecuten ([Límites](#límites)).
 
 ![Terminal, en inglés: las reglas responden BLOCKED a rm -rf ~/Documents, git push --force origin main y cat .env, y allowed a npm test](docs/demo.gif)
 
@@ -27,16 +27,24 @@ Un agente todavía puede esquivarlo, por ejemplo con un script ([Límites](#lím
 ## Instalación
 
 ```sh
-npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
+npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.3.0'
 ```
 
-Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 necesita `--allow-git=root` para esto. Después añade el plugin a tu `opencode.json`; hasta que lo hagas y reinicies OpenCode no bloquea nada:
+Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 necesita `--allow-git=root` para esto. Después añade el plugin a tu `opencode.json`; hasta que lo hagas y reinicies OpenCode no bloquea nada.
+
+OpenCode 2 (probado con la 2.6.7) pide la carpeta, en `plugins`:
+
+```json
+{ "plugins": ["./node_modules/@mateopinto56-go/opencode-guards"] }
+```
+
+OpenCode 1 (1.18.29 o posterior) pide el archivo, en `plugin`:
 
 ```json
 { "plugin": ["./node_modules/@mateopinto56-go/opencode-guards/src/index.js"] }
 ```
 
-Si clonaste el repositorio, usa la ruta a su `src/index.js`. Requiere Node 20+, sin otras dependencias.
+Si clonaste el repositorio, usa la ruta a esa carpeta o, en OpenCode 1, a su `src/index.js`. Requiere Node 20+, sin otras dependencias.
 
 Cada versión se publica también en GitHub Packages. El registro pide iniciar sesión incluso para paquetes públicos: usa tu usuario de GitHub y, como contraseña, un token personal (classic) con `read:packages` ([documentación de GitHub](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry)).
 
@@ -45,7 +53,7 @@ npm login --scope=@mateopinto56-go --auth-type=legacy --registry=https://npm.pkg
 npm install --@mateopinto56-go:registry=https://npm.pkg.github.com @mateopinto56-go/opencode-guards
 ```
 
-La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`.
+Las rutas de `opencode.json` son las mismas.
 
 ## Configuración
 

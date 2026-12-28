@@ -2,6 +2,14 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [v0.3.0](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.3.0) - 2026-12-28
+
+### It now works in OpenCode 2
+
+- The plugin now runs in OpenCode 2 (tested with 2.6.7) with the same rules, settings and permit file. Before, OpenCode 2 skipped it and nothing was blocked there.
+- OpenCode 2 needs its own line in `opencode.json`: `plugins`, with the folder of the package. The line for OpenCode 1 does not change.
+- `package.json` now lists what can be imported: the package itself and the files in `src/`. Any other path inside the package stops working with `import`.
+
 ## [v0.2.3](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.2.3) - 2026-12-26
 
 ### Security fix: code from a heredoc written before the interpreter was not checked
