@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "./tmp.js";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { evaluate, DEFAULT_CONFIG } from "../src/rules.js";
 import { consumePermit } from "../src/permit.js";
 import plugin, { selfProtected } from "../src/index.js";
@@ -113,10 +115,17 @@ test("self-protection: permit file, config file and plugin source are protected"
   process.env.OPENCODE_GUARDS_PERMIT = "/tmp/guards-test/permit.json";
   process.env.OPENCODE_GUARDS_CONFIG = "/tmp/guards-test/config.json";
   const ctx = { cwd: "/work", extraProtected: selfProtected() };
-  assert.equal(selfProtected().length, 3);
+  assert.equal(selfProtected().length, 4);
   assert.equal(evaluate("write", { filePath: "/tmp/guards-test/permit.json" }, {}, ctx).rule, "protected-path");
   assert.equal(evaluate("edit", { filePath: "/tmp/guards-test/config.json" }, {}, ctx).rule, "protected-path");
   assert.equal(evaluate("write", { filePath: new URL("../src/rules.js", import.meta.url).pathname }, {}, ctx).rule, "protected-path");
+  const service = join(homedir(), ".config/opencode/service.json"), config = process.env.XDG_CONFIG_HOME;
+  try {
+    delete process.env.XDG_CONFIG_HOME;
+    assert.equal(evaluate("write", { filePath: service }, { protectedPaths: ["x"] }, { cwd: "/work", extraProtected: selfProtected() }).rule, "protected-path");
+    process.env.XDG_CONFIG_HOME = "/tmp/guards-test/xdg";
+    assert.ok(selfProtected().includes("/tmp/guards-test/xdg/opencode/service.json"));
+  } finally { if (config === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = config; }
   // OpenCode 2 is given the folder, and package.json says which file in it to load.
   assert.equal(evaluate("write", { filePath: new URL("../package.json", import.meta.url).pathname }, {}, ctx).rule, "protected-path");
   allowed(`node -e "require('fs').writeFileSync('package.json', '{}')"`, {}, ctx);
@@ -126,6 +135,14 @@ test("self-protection: permit file, config file and plugin source are protected"
   blocked("cp x /tmp/guards-test/config.json", "protected-path", {}, ctx);
   blocked("sed -i s/a/b/ " + new URL("../src/rules.js", import.meta.url).pathname, "protected-path", {}, ctx);
   delete process.env.OPENCODE_GUARDS_PERMIT; delete process.env.OPENCODE_GUARDS_CONFIG;
+});
+
+test("self-protection: with the files of src/ copied on their own, only their folder is protected", async () => {
+  const app = realpathSync(mkdtempSync(join(tmpdir(), "guards-copy-")));
+  cpSync(fileURLToPath(new URL("../src", import.meta.url)), join(app, "guards"), { recursive: true });
+  writeFileSync(join(app, "package.json"), '{"type":"module"}');
+  const copy = await import(join(app, "guards", "index.js"));
+  assert.ok(copy.selfProtected().includes(join(app, "guards")) && !copy.selfProtected().includes(app));
 });
 
 test("permit is single use and expires", () => {
