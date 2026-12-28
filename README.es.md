@@ -20,7 +20,7 @@ node examples/ask.mjs 'rm -rf ~/Documents' 'git push --force origin main' 'cat .
 - `rm`, `rmdir` y `unlink` (propone `safe-trash`, que no viene incluido);
 - `git push` forzado (cualquier remoto y rama, incluido `--force-with-lease`);
 - leer o enviar `.env`, `id_rsa`, `.pem`, `.p12` y `credentials.json`. Otras llaves, como `id_ed25519`, **no** están cubiertas si no las añades a `secretPatterns`, [conservando las de fábrica](#configuración);
-- escrituras en rutas protegidas. Por defecto se frenan las escrituras habituales en sus propios archivos y en la configuración de OpenCode.
+- escrituras en rutas protegidas. Por defecto se frenan las escrituras habituales en su propia carpeta y en la configuración de OpenCode.
 
 Un agente todavía puede esquivarlo, por ejemplo con un script ([Límites](#límites)). Una persona puede permitir una acción bloqueada, pero nunca una ruta protegida, con un [archivo de permiso](#configuración).
 
@@ -57,7 +57,7 @@ Las rutas de `opencode.json` son las mismas.
 
 ## Configuración
 
-Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). Una lista de tu archivo sustituye a la de fábrica, no se suma a ella: conserva las entradas que quieras mantener. El push forzado se bloquea en todas las ramas; no se configura por rama. Si la variable apunta a un archivo que no existe, toda llamada a una herramienta falla hasta corregirlo. Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":HORA}`; se renombra tras el primer uso. Define las dos variables antes de abrir OpenCode; el archivo del permiso puede crearse después. `HORA` es un número, tiempo Unix en milisegundos: `node -p "Date.now() + 600000"` da el de dentro de diez minutos.
+Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). Una lista de tu archivo sustituye a la de fábrica, no se suma a ella: conserva las entradas que quieras mantener. El push forzado se bloquea en todas las ramas; no se configura por rama. Si la variable apunta a un archivo que no existe, toda llamada a una herramienta falla hasta corregirlo. Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":HORA}`; se renombra tras el primer uso. Define las dos variables antes de abrir OpenCode; el archivo del permiso puede crearse después. OpenCode 2 trabaja desde un servicio de fondo que [no recibe las variables de tu terminal](https://opencode.ai/docs/troubleshooting) (en inglés), y sin ellas valen las reglas de fábrica: pon cada una con `opencode service set env NOMBRE VALOR`, que además para el servicio para que el siguiente arranque la lea. `HORA` es un número, tiempo Unix en milisegundos: `node -p "Date.now() + 600000"` da el de dentro de diez minutos.
 
 ## Ejemplo
 

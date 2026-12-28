@@ -20,7 +20,7 @@ node examples/ask.mjs 'rm -rf ~/Documents' 'git push --force origin main' 'cat .
 - `rm`, `rmdir` and `unlink` (it suggests `safe-trash`, which is not included);
 - forced `git push` (any remote, any branch, including `--force-with-lease`);
 - reading or sending `.env`, `id_rsa`, `.pem`, `.p12` and `credentials.json`. Other keys, such as `id_ed25519`, are **not** covered unless you add them to `secretPatterns`, [keeping the default entries](#configuration);
-- writes to protected paths. By default, common writes to its own files and to OpenCode's configuration are blocked.
+- writes to protected paths. By default, common writes to its own folder and to OpenCode's configuration are blocked.
 
 An agent can still get around this, for example with a script ([Limits](#limits)). A person can allow one blocked action, but never a protected path, with a [permit file](#configuration).
 
@@ -57,7 +57,7 @@ The paths in `opencode.json` are the same.
 
 ## Configuration
 
-Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want. Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":TIME}`; it is renamed after its first use. Set both variables before starting OpenCode; the permit file can be created later. `TIME` is a number, Unix time in milliseconds: `node -p "Date.now() + 600000"` prints the one for ten minutes from now.
+Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want. Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":TIME}`; it is renamed after its first use. Set both variables before starting OpenCode; the permit file can be created later. OpenCode 2 works from a background service that [does not get the variables of your terminal](https://opencode.ai/docs/troubleshooting), and without them the default rules apply: set each one with `opencode service set env NAME VALUE`, which also stops the service so that the next start reads it. `TIME` is a number, Unix time in milliseconds: `node -p "Date.now() + 600000"` prints the one for ten minutes from now.
 
 ## Example
 

@@ -6,7 +6,8 @@ import { consumePermit } from "./permit.js";
 
 export { evaluate, consumePermit };
 
-const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
+// The whole package, not only src/: OpenCode 2 reads its package.json to know which file to load.
+const PLUGIN_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
 function loadConfig() {
   const file = process.env.OPENCODE_GUARDS_CONFIG;

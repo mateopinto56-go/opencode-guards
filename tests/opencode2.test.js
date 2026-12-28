@@ -52,3 +52,11 @@ test("OpenCode 2: a permit lets one action through, once", async () => {
 test("OpenCode 2: without a location it still blocks", async () => {
   assert.match(blocks(await hook({ location: undefined }), "shell", { command: "rm x" }), /^\[guards\] /);
 });
+
+test("OpenCode 2: the project folder and the settings file are read as in OpenCode 1", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "guards-v2-dir-"));
+  const before = await hook({ location: { directory } });
+  assert.match(blocks(before, "write", { path: join(directory, "opencode.json"), content: "{}" }), /^\[guards\] path is protected/);
+  process.env.OPENCODE_GUARDS_CONFIG = join(directory, "missing.json");
+  try { assert.match(blocks(before, "read", { path: "README.md" }), /config file not found/); } finally { delete process.env.OPENCODE_GUARDS_CONFIG; }
+});

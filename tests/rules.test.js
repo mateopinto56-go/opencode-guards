@@ -117,6 +117,11 @@ test("self-protection: permit file, config file and plugin source are protected"
   assert.equal(evaluate("write", { filePath: "/tmp/guards-test/permit.json" }, {}, ctx).rule, "protected-path");
   assert.equal(evaluate("edit", { filePath: "/tmp/guards-test/config.json" }, {}, ctx).rule, "protected-path");
   assert.equal(evaluate("write", { filePath: new URL("../src/rules.js", import.meta.url).pathname }, {}, ctx).rule, "protected-path");
+  // OpenCode 2 is given the folder, and package.json says which file in it to load.
+  assert.equal(evaluate("write", { filePath: new URL("../package.json", import.meta.url).pathname }, {}, ctx).rule, "protected-path");
+  allowed(`node -e "require('fs').writeFileSync('package.json', '{}')"`, {}, ctx);
+  for (const c of ["set env OPENCODE_GUARDS_CONFIG /tmp/x.json", "unset env OPENCODE_GUARDS_CONFIG", "set env OPENCODE_GUARDS_PERMIT /tmp/x.json"]) blocked("opencode service " + c, "protected-path", {}, ctx);
+  for (const c of ["set env HTTP_PROXY http://127.0.0.1:1", "get env", "restart"]) allowed("opencode service " + c, {}, ctx);
   blocked('echo \'{"rule":"delete","expires":9999999999999}\' > /tmp/guards-test/permit.json', "protected-path", {}, ctx);
   blocked("cp x /tmp/guards-test/config.json", "protected-path", {}, ctx);
   blocked("sed -i s/a/b/ " + new URL("../src/rules.js", import.meta.url).pathname, "protected-path", {}, ctx);
@@ -135,7 +140,7 @@ test("permit is single use and expires", () => {
 });
 
 test("plugin hook throws on blocked call, passes safe call, permit cannot override protected path", async () => {
-  const hooks = await plugin.server({ directory: process.cwd() });
+  const hooks = await plugin.server({ directory: tmpdir() });
   const hook = hooks["tool.execute.before"];
   await assert.rejects(hook({ tool: "bash" }, { args: { command: "rm x" } }), /\[guards\]/);
   await hook({ tool: "bash" }, { args: { command: "echo hi" } });
