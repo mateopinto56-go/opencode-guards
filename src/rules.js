@@ -697,11 +697,10 @@ function walk(path, from) {
   return at;
 }
 // The folders the "workdir" of a shell call may name, besides the project folder. OpenCode 1.2 hands it as it is to the system, which
-// starts at the folder of the process; later versions resolve it from the project first.
+// starts at the folder of the process; later versions resolve it from the project first. OpenCode 2 reads ~ as the home folder.
 function workdirs(workdir, project) {
   if (typeof workdir !== "string" || !workdir) return [];
-  const starts = isAbsolute(workdir) ? [project] : [process.cwd(), project];
-  return uniq(starts.flatMap((d) => [walk(workdir, d), resolved(resolve(d, workdir), d)])).filter((d) => d !== project);
+  return uniq([workdir, expand(workdir)].flatMap((w) => (isAbsolute(w) ? [project] : [process.cwd(), project]).flatMap((d) => [walk(w, d), resolved(resolve(d, w), d)]))).filter((d) => d !== project);
 }
 
 // The strict check stops a cp or mv that names a protected path or a folder above one, even when nothing protected changes.
