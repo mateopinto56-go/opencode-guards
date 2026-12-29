@@ -2,9 +2,9 @@
 
 # opencode-guards
 
-> **OpenCode 2 no carga este plugin, así que allí no bloquea nada.** OpenCode 2.6.7 se salta la ruta del plugin indicada abajo y deja un aviso en su registro (`configured plugin path must be a directory`). [Los plugins escritos para la versión 1 no funcionan en la 2](https://opencode.ai/docs/build/plugins/migrate-v1/) (en inglés), y este está escrito para la 1 (1.18.29 o posterior). Mira la tuya con `opencode --version`.
+> **OpenCode 2 necesita la v0.3.0 o posterior, y su propia línea en `opencode.json`** ([Instalación](#instalación)). No carga la v0.2.3 ni las anteriores, así que allí esas no bloquean nada. Mira tu versión con `opencode --version`.
 
-Una red de seguridad para [OpenCode](https://opencode.ai) 1, no un aislamiento: una vez añadida a `opencode.json`, puede frenar `rm`, `git push` forzado y la lectura de `.env` antes de que se ejecuten ([Límites](#límites)).
+Una red de seguridad para [OpenCode](https://opencode.ai) 1 y 2, no un aislamiento: una vez añadida a `opencode.json`, puede frenar `rm`, `git push` forzado y la lectura de `.env` antes de que se ejecuten ([Límites](#límites)).
 
 ![Terminal, en inglés: las reglas responden BLOCKED a rm -rf ~/Documents, git push --force origin main y cat .env, y allowed a npm test](docs/demo.gif)
 
@@ -20,23 +20,31 @@ node examples/ask.mjs 'rm -rf ~/Documents' 'git push --force origin main' 'cat .
 - `rm`, `rmdir` y `unlink` (propone `safe-trash`, que no viene incluido);
 - `git push` forzado (cualquier remoto y rama, incluido `--force-with-lease`);
 - leer o enviar `.env`, `id_rsa`, `.pem`, `.p12` y `credentials.json`. Otras llaves, como `id_ed25519`, **no** están cubiertas si no las añades a `secretPatterns`, [conservando las de fábrica](#configuración);
-- escrituras en rutas protegidas. Por defecto se frenan las escrituras habituales en sus propios archivos y en la configuración de OpenCode.
+- escrituras en rutas protegidas. Por defecto se frenan las escrituras habituales en su propia carpeta y en la configuración de OpenCode.
 
 Un agente todavía puede esquivarlo, por ejemplo con un script ([Límites](#límites)). Una persona puede permitir una acción bloqueada, pero nunca una ruta protegida, con un [archivo de permiso](#configuración).
 
 ## Instalación
 
 ```sh
-npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.2.3'
+npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.3.0'
 ```
 
-Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 necesita `--allow-git=root` para esto. Después añade el plugin a tu `opencode.json`; hasta que lo hagas y reinicies OpenCode no bloquea nada:
+Ejecútala en la carpeta raíz de tu proyecto. Necesita git, pero no pide cuenta. npm 12 necesita `--allow-git=root` para esto. Después añade el plugin a tu `opencode.json`; hasta que lo hagas y reinicies OpenCode no bloquea nada.
+
+OpenCode 2 (probado con la 2.6.7) pide la carpeta, en `plugins`:
+
+```json
+{ "plugins": ["./node_modules/@mateopinto56-go/opencode-guards"] }
+```
+
+OpenCode 1 (1.18.29 o posterior) pide el archivo, en `plugin`:
 
 ```json
 { "plugin": ["./node_modules/@mateopinto56-go/opencode-guards/src/index.js"] }
 ```
 
-Si clonaste el repositorio, usa la ruta a su `src/index.js`. Requiere Node 20+, sin otras dependencias.
+Si clonaste el repositorio, usa la ruta a esa carpeta o, en OpenCode 1, a su `src/index.js`. Requiere Node 20+, sin otras dependencias.
 
 Cada versión se publica también en GitHub Packages. El registro pide iniciar sesión incluso para paquetes públicos: usa tu usuario de GitHub y, como contraseña, un token personal (classic) con `read:packages` ([documentación de GitHub](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry)).
 
@@ -45,11 +53,11 @@ npm login --scope=@mateopinto56-go --auth-type=legacy --registry=https://npm.pkg
 npm install --@mateopinto56-go:registry=https://npm.pkg.github.com @mateopinto56-go/opencode-guards
 ```
 
-La ruta del plugin queda en `./node_modules/@mateopinto56-go/opencode-guards/src/index.js`.
+Las rutas de `opencode.json` son las mismas.
 
 ## Configuración
 
-Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). Una lista de tu archivo sustituye a la de fábrica, no se suma a ella: conserva las entradas que quieras mantener. El push forzado se bloquea en todas las ramas; no se configura por rama. Si la variable apunta a un archivo que no existe, toda llamada a una herramienta falla hasta corregirlo. Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":HORA}`; se renombra tras el primer uso. Define las dos variables antes de abrir OpenCode; el archivo del permiso puede crearse después. `HORA` es un número, tiempo Unix en milisegundos: `node -p "Date.now() + 600000"` da el de dentro de diez minutos.
+Define `OPENCODE_GUARDS_CONFIG` con un archivo JSON (ver `examples/guards.config.example.json`). Una lista de tu archivo sustituye a la de fábrica, no se suma a ella: conserva las entradas que quieras mantener. El push forzado se bloquea en todas las ramas; no se configura por rama. Si la variable apunta a un archivo que no existe, toda llamada a una herramienta falla hasta corregirlo. Para una excepción puntual define `OPENCODE_GUARDS_PERMIT` con un archivo que contenga `{"rule":"delete","expires":HORA}`; se renombra tras el primer uso. Define las dos variables antes de abrir OpenCode; el archivo del permiso puede crearse después. OpenCode 2 trabaja desde un servicio de fondo. Cuando ya está abierto, [no recibe las variables de tu terminal](https://opencode.ai/docs/troubleshooting) (en inglés), y sin ellas valen las reglas de fábrica: pon cada una con `opencode service set env NOMBRE VALOR` y después ejecuta `opencode service restart`. Siempre que ese servicio no esté abierto, `opencode run` lee las variables de tu terminal: ponlas también ahí. `HORA` es un número, tiempo Unix en milisegundos: `node -p "Date.now() + 600000"` da el de dentro de diez minutos.
 
 ## Ejemplo
 
@@ -65,7 +73,7 @@ evaluate("bash", { command: "git push --force origin main" });
 
 **No es un aislamiento:** lee el texto de la orden, no lo que hace un programa cuando ya se ejecuta. Úsalo como una capa más: combínalo con los permisos nativos de OpenCode (reglas de preguntar/denegar para herramientas y comandos) y ejecuta el trabajo no confiable dentro de un sandbox (contenedor, máquina virtual o usuario restringido).
 
-Qué cubre: prefijos como `sudo`, `doas`, `env`, `command`, `nice`, `ionice`, `chrt`, `xargs`, `time`, `nohup`, `timeout`, `stdbuf`, `caffeinate`, `flock`, `watch` y `parallel`; palabras reservadas de la shell (`if`, `then`, `do`, `while`, `{ }`, `!`, `case`...) para revisar cada comando del cuerpo; rutas de ejecutables; `$( )`, comillas inversas, `( )`, `bash -c`/`sh -c`/`zsh -c`/`dash -c` (también con `--`), `eval`, here-strings y heredocs que alimentan una shell; `find -delete` y `-exec rm`; `git clean`; `git rm -r`; `rsync --delete` y sus variantes; cualquier `git push` forzado o destructivo (`--force`, `--force-with-lease`, `+ref`, `--mirror`, `--prune`, `--delete`, `:rama`; también `git -C x push`, cualquier remoto); lectores y copiadores de archivos secretos (y cualquier comando que reciba un archivo secreto, salvo `ls`, `stat`, `test`, `[` y `git check-ignore`); redirecciones (`>`, `>>`) y escritores hacia rutas protegidas (se resuelven rutas relativas y `..`, y se siguen los enlaces simbólicos); código en línea de `python`/`node`/`ruby`/`perl`/`php`/`deno` que escribe en una ruta protegida; y las herramientas read, grep, glob, write, edit y apply_patch del agente (cada ruta de un parche: Add, Update, Delete y Move to). El archivo del permiso, el archivo `OPENCODE_GUARDS_CONFIG`, la carpeta `src/` del plugin, `opencode.json`, `.opencode` y `~/.config/opencode` quedan protegidos por defecto; definir `protectedPaths` en tu configuración sustituye esos tres últimos valores (el permiso, la configuración y el plugin siguen protegidos). Un permiso nunca anula un bloqueo de ruta protegida.
+Qué cubre: prefijos como `sudo`, `doas`, `env`, `command`, `nice`, `ionice`, `chrt`, `xargs`, `time`, `nohup`, `timeout`, `stdbuf`, `caffeinate`, `flock`, `watch` y `parallel`; palabras reservadas de la shell (`if`, `then`, `do`, `while`, `{ }`, `!`, `case`...) para revisar cada comando del cuerpo; rutas de ejecutables; `$( )`, comillas inversas, `( )`, `bash -c`/`sh -c`/`zsh -c`/`dash -c` (también con `--`), `eval`, here-strings y heredocs que alimentan una shell; `find -delete` y `-exec rm`; `git clean`; `git rm -r`; `rsync --delete` y sus variantes; cualquier `git push` forzado o destructivo (`--force`, `--force-with-lease`, `+ref`, `--mirror`, `--prune`, `--delete`, `:rama`; también `git -C x push`, cualquier remoto); lectores y copiadores de archivos secretos (y cualquier comando que reciba un archivo secreto, salvo `ls`, `stat`, `test`, `[` y `git check-ignore`); redirecciones (`>`, `>>`) y escritores hacia rutas protegidas (se resuelven rutas relativas y `..`, y se siguen los enlaces simbólicos); código en línea de `python`/`node`/`ruby`/`perl`/`php`/`deno` que escribe en una ruta protegida; y las herramientas read, grep, glob, write, edit y apply_patch del agente (cada ruta de un parche: Add, Update, Delete y Move to). El archivo del permiso, el archivo `OPENCODE_GUARDS_CONFIG`, la carpeta del plugin, el `service.json` donde OpenCode 2 guarda las variables de su servicio, `opencode.json`, `.opencode` y `~/.config/opencode` quedan protegidos por defecto; definir `protectedPaths` en tu configuración sustituye esos tres últimos valores (el permiso, la configuración y el plugin siguen protegidos). Un permiso nunca anula un bloqueo de ruta protegida.
 
 Saltos conocidos que quedan:
 - Programas que leen o borran por su cuenta: scripts (`bash script.sh`, `make`, scripts de paquetes), `python script.py`, binarios compilados, editores, alias y ganchos de `git`.

@@ -2,6 +2,17 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [v0.3.0](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.3.0) - 2026-12-28
+
+### It now works in OpenCode 2
+
+- The plugin now runs in OpenCode 2 (tested with 2.6.7) with the same rules, settings and permit file. Before, OpenCode 2 skipped it and nothing was blocked there.
+- OpenCode 2 needs its own line in `opencode.json`: `plugins`, with the folder of the package. The line for OpenCode 1 does not change.
+- OpenCode 2 works from a background service. Once it is running, it does not get the variables of your terminal: set `OPENCODE_GUARDS_CONFIG` and `OPENCODE_GUARDS_PERMIT` with `opencode service set env NAME VALUE`, then run `opencode service restart`. Whenever that service is not running, `opencode run` reads the variables of your terminal instead: set them there too. Without them, the default rules apply. Do it yourself: the plugin blocks `set env` for those two when the agent runs it, and writes to the `service.json` where they are kept.
+- The working folder of a shell call may start with `~`, which OpenCode 2 reads as your home folder. The rules read it the same way now.
+- The whole folder of the plugin is protected now, not only `src/`: OpenCode 2 reads its `package.json` to know which file to load. If the project you open is the same clone the plugin is loaded from, OpenCode can no longer write in it.
+- `package.json` now lists what can be imported: the package itself and the files in `src/`. Any other path inside the package stops working with `import` and `require`, and so does `require` of one of those files without its `.js`.
+
 ## [v0.2.3](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.2.3) - 2026-12-26
 
 ### Security fix: code from a heredoc written before the interpreter was not checked

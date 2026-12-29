@@ -541,6 +541,8 @@ function checkCmd(w, x, depth) {
   if (x.allow !== "wildcard-command" && /[*?[{]/.test(w[0]) && w[0] !== "[" && w[0] !== "[[") return hit("wildcard-command", "a wildcard or brace in the command position cannot be inspected and is blocked");
   if (cmd === "cd" || cmd === "pushd") { const t = args.filter((a) => a !== "--" && !/^-[LPe@]+$/.test(a))[0]; x.chdir(t); return null; }
   if (cmd === "popd") { x.cwdUnknown = true; return null; }
+  // OpenCode 2 keeps the variables of its background service with this command: the agent must not pick its own rules
+  if (cmd === "opencode" && args.some((v) => v === "set" || v === "unset") && args.some((v) => /^OPENCODE_GUARDS_(CONFIG|PERMIT)$/.test(v))) return hit("protected-path", "changing the settings of the guards is blocked");
   const last = args.filter((a) => !a.startsWith("-")).slice(-1)[0];
   const flagVal = (names) => { const out = []; args.forEach((a, i) => { for (const n of names) { if (a === n && args[i + 1] !== undefined) out.push(args[i + 1]); else if (n.startsWith("--") && a.startsWith(n + "=")) out.push(a.slice(n.length + 1)); else if (!n.startsWith("--") && a.startsWith(n) && a.length > n.length) out.push(a.slice(n.length)); } }); return out; };
   if (cmd === "curl" && flagVal(["-o", "--output"]).some((a) => x.prot(a) || x.secret(a))) return hit("protected-path", "curl -o into a protected path is blocked");
@@ -695,11 +697,10 @@ function walk(path, from) {
   return at;
 }
 // The folders the "workdir" of a shell call may name, besides the project folder. OpenCode 1.2 hands it as it is to the system, which
-// starts at the folder of the process; later versions resolve it from the project first.
+// starts at the folder of the process; later versions resolve it from the project first. OpenCode 2 reads ~ as the home folder.
 function workdirs(workdir, project) {
   if (typeof workdir !== "string" || !workdir) return [];
-  const starts = isAbsolute(workdir) ? [project] : [process.cwd(), project];
-  return uniq(starts.flatMap((d) => [walk(workdir, d), resolved(resolve(d, workdir), d)])).filter((d) => d !== project);
+  return uniq([workdir, expand(workdir)].flatMap((w) => (isAbsolute(w) ? [project] : [process.cwd(), project]).flatMap((d) => [walk(w, d), resolved(resolve(d, w), d)]))).filter((d) => d !== project);
 }
 
 // The strict check stops a cp or mv that names a protected path or a folder above one, even when nothing protected changes.

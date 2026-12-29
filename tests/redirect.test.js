@@ -52,6 +52,9 @@ test("relative paths are checked from the workdir of the call and from the proje
   stop(["tee ../permit.json", "cd ..; tee permit.json", "tee permit.json"], { workdir: "sub" });
   stop(["tee permit.json"], { workdir: cwd });
   stop(["tar -xf a.tar", "tee opencode.json"], { workdir: "~/.config/opencode".replace("~", homedir()) });
+  for (const workdir of ["~/.config/opencode", "~/.config/../.config/opencode"]) stop(["tar -xf a.tar", "tee opencode.json", "tee a.js"], { workdir }); // OpenCode 2 reads ~
+  stop(["tee .config/opencode/a.js"], { workdir: "~" });
+  pass(["tee a.js"], { workdir: "~/notes" });
   pass(["ls", "npm test", "tee notes.txt", "cp e a.js", "echo x > ../notes.txt"], { workdir: "sub" });
   pass(["tee a.js"], { workdir: "" });
 });
