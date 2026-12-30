@@ -9,7 +9,7 @@
     "./src/*": "./src/*"
   },
   "license": "MIT",
-  "author": "Mateo Pinto <mateopinto56@gmail.com>",
+  "author": "Mateo Pinto",
   "keywords": [
     "opencode",
     "plugin",
