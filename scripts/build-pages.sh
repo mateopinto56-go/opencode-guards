@@ -12,6 +12,7 @@ mkdir _site
 pandoc README.md --from=gfm-raw_html --to=html5 --standalone \
   --lua-filter=scripts/pages-links.lua --template=scripts/pages.html --metadata pagetitle="opencode-guards: an OpenCode safety plugin" \
   --metadata canonical="https://mateopinto56-go.github.io/${source_url##*/}/" --metadata description="OpenCode safety plugin: guardrails that block rm, force pushes and secret reads before they run. A tripwire, not a sandbox." \
+  --metadata image="$(curl -fsSL --max-time 20 "$source_url" | sed -n 's/.*<meta property="og:image" content="\([^"]*\)".*/\1/p' | head -1)" \
   --output=_site/index.html
 # No active tags in the output.
 if grep -Eiq '<(script|iframe|object|embed)|<[a-z][^>]* on[a-z]+=' _site/index.html; then echo 'Active HTML in the output'; exit 1; fi
