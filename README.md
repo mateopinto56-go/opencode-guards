@@ -55,6 +55,8 @@ npm install --@mateopinto56-go:registry=https://npm.pkg.github.com @mateopinto56
 
 The paths in `opencode.json` are the same.
 
+To remove it, take that line out of `opencode.json` yourself, because the plugin protects that file by default. Then restart OpenCode and run `npm uninstall @mateopinto56-go/opencode-guards`.
+
 ## Configuration
 
 - Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want.
