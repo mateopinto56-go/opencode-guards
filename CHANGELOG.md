@@ -2,6 +2,24 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [v0.3.1](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.3.1) - 2026-12-31
+
+### Security fix: two short spellings were not checked
+
+**Affected.** v0.3.0 and earlier versions. **Please update.**
+
+### What was wrong.
+
+- `git push -d` was blocked, but `git push -qd` and `-dq` were not, and they delete the branch too. Now `-d` is found together with other short options, and so is `-f` next to a number (`git push -4f`).
+- `curl -T .env` was blocked, but `curl -T.env`, with the file name right after the option, was not. A secret file written like that is now found in every command that may not receive one, and a protected path in the writers that the README lists. With several options together, only `T` is read that way, as in `curl -sT.env`.
+
+### What to do.
+
+1. Update to v0.3.1. If you cloned the repository, run `git pull` in that folder. If you installed it with npm, run the install command in the README again.
+2. Restart OpenCode so that it loads the new version. In OpenCode 2, run `opencode service restart`.
+
+These guards stop common mistakes; they are not a sandbox. See "Limits" in the README.
+
 ## [v0.3.0](https://github.com/mateopinto56-go/opencode-guards/releases/tag/v0.3.0) - 2026-12-28
 
 ### It now works in OpenCode 2

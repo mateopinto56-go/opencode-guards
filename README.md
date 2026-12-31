@@ -27,7 +27,7 @@ An agent can still get around this, for example with a script ([Limits](#limits)
 ## Install
 
 ```sh
-npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.3.0'
+npm install --allow-git=root 'github:mateopinto56-go/opencode-guards#v0.3.1'
 ```
 
 Run it in your project's root folder. It needs git, but no account. npm 12 needs `--allow-git=root` for this. Then add the plugin to your `opencode.json`; until you do and restart OpenCode, nothing is blocked.
@@ -57,7 +57,13 @@ The paths in `opencode.json` are the same.
 
 ## Configuration
 
-Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want. Forced pushes are blocked on every branch; this is not configurable per branch. If the variable points to a missing file, every tool call fails until it is fixed. For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":TIME}`; it is renamed after its first use. Set both variables before starting OpenCode; the permit file can be created later. OpenCode 2 works from a background service. Once it is running, it [does not get the variables of your terminal](https://opencode.ai/docs/troubleshooting), and without them the default rules apply: set each one with `opencode service set env NAME VALUE`, then run `opencode service restart`. Whenever that service is not running, `opencode run` reads the variables of your terminal instead: set them there too. `TIME` is a number, Unix time in milliseconds: `node -p "Date.now() + 600000"` prints the one for ten minutes from now.
+- Set `OPENCODE_GUARDS_CONFIG` to a JSON file (see `examples/guards.config.example.json`). A list in your file replaces the default list, it is not added to it: keep the entries you still want.
+- Forced pushes are blocked on every branch; this is not configurable per branch.
+- If `OPENCODE_GUARDS_CONFIG` points to a missing file, every tool call fails until it is fixed.
+- For a one-time exception set `OPENCODE_GUARDS_PERMIT` to a file containing `{"rule":"delete","expires":TIME}`; it is renamed after its first use.
+- Set both variables before starting OpenCode; the permit file can be created later.
+- OpenCode 2 works from a background service. Once it is running, it [does not get the variables of your terminal](https://opencode.ai/docs/troubleshooting), and without them the default rules apply: set each one with `opencode service set env NAME VALUE`, then run `opencode service restart`. Whenever that service is not running, `opencode run` reads the variables of your terminal instead: set them there too.
+- `TIME` is a number, Unix time in milliseconds: `node -p "Date.now() + 600000"` prints the one for ten minutes from now.
 
 ## Example
 
@@ -73,7 +79,19 @@ evaluate("bash", { command: "git push --force origin main" });
 
 **Not a sandbox:** it reads the text of the command, not what a program does once it runs. Treat it as one layer: combine it with OpenCode's native permissions (ask/deny rules for tools and commands) and run untrusted work inside a sandbox (container, VM or restricted user).
 
-What it covers: wrapper prefixes (`sudo`, `doas`, `env`, `command`, `nice`, `ionice`, `chrt`, `xargs`, `time`, `nohup`, `timeout`, `stdbuf`, `caffeinate`, `flock`, `watch`, `parallel`), shell reserved words (`if`, `then`, `do`, `while`, `{ }`, `!`, `case`...) so every command in a body is checked, executable paths, `$( )`, backticks, `( )`, `bash -c`/`sh -c`/`zsh -c`/`dash -c` (also with `--`), `eval`, here-strings and heredocs fed to a shell, `find -delete` and `-exec rm`, `git clean`, `git rm -r`, `rsync --delete` and its variants, any forced or destructive `git push` (`--force`, `--force-with-lease`, `+ref`, `--mirror`, `--prune`, `--delete`, `:branch`; also `git -C x push`, any remote), readers and copiers of secret files (plus any command that receives a secret file, except `ls`, `stat`, `test`, `[` and `git check-ignore`), redirections (`>`, `>>`) and writers into protected paths (relative paths and `..` are resolved, symlinks followed), inline `python`/`node`/`ruby`/`perl`/`php`/`deno` code that writes to a protected path, and the agent's own read/grep/glob/write/edit/apply_patch tools (every path in a patch: Add, Update, Delete and Move to). The permit file, the `OPENCODE_GUARDS_CONFIG` file, the plugin's folder, the `service.json` where OpenCode 2 keeps the variables of its service, `opencode.json`, `.opencode` and `~/.config/opencode` are protected by default; setting `protectedPaths` in your config replaces those last three defaults (the permit, config and plugin stay protected). A permit never overrides a protected-path block.
+What it covers:
+
+- Wrapper prefixes: `sudo`, `doas`, `env`, `command`, `nice`, `ionice`, `chrt`, `xargs`, `time`, `nohup`, `timeout`, `stdbuf`, `caffeinate`, `flock`, `watch`, `parallel`.
+- Shell reserved words (`if`, `then`, `do`, `while`, `{ }`, `!`, `case`...), so every command in a body is checked, and executable paths.
+- Commands inside commands: `$( )`, backticks, `( )`, `bash -c`/`sh -c`/`zsh -c`/`dash -c` (also with `--`), `eval`, here-strings and heredocs fed to a shell.
+- Deletes: `find -delete` and `-exec rm`, `git clean`, `git rm -r`, `rsync --delete` and its variants.
+- Any forced or destructive `git push`: `--force`, `--force-with-lease`, `+ref`, `--mirror`, `--prune`, `--delete`, `:branch`; also `git -C x push`, any remote.
+- Readers and copiers of secret files, plus any command that receives a secret file, except `ls`, `stat`, `test`, `[` and `git check-ignore`.
+- Redirections (`>`, `>>`) and writers into protected paths (relative paths and `..` are resolved, symlinks followed).
+- Inline `python`/`node`/`ruby`/`perl`/`php`/`deno` code that writes to a protected path.
+- The agent's own read/grep/glob/write/edit/apply_patch tools (every path in a patch: Add, Update, Delete and Move to).
+
+The permit file, the `OPENCODE_GUARDS_CONFIG` file, the plugin's folder, the `service.json` where OpenCode 2 keeps the variables of its service, `opencode.json`, `opencode.jsonc`, `.opencode` and `~/.config/opencode` are protected by default; setting `protectedPaths` in your config replaces those last four defaults (the permit, config and plugin stay protected). A permit never overrides a protected-path block.
 
 Known bypasses that remain:
 - Programs that read or delete on their own: scripts (`bash script.sh`, `make`, package scripts), `python script.py`, compiled binaries, editors, `git` aliases and hooks.
@@ -83,7 +101,10 @@ Known bypasses that remain:
 - Obfuscation the lexer cannot resolve: variables (`$CMD x`), `$'...'` escapes, string building, `echo 'rm x' | sh`, base64-decoded commands, command names from files.
 - **Wildcards and braces beyond the command position** (`cat .en?`, `> perm*.json`) are not expanded; only a wildcard in the command position (`/bin/r? x`, `{r,}m x`) is blocked.
 - **Writers that are not listed.** Only the listed tools are checked as writers (`tee`, `cp`, `mv`, `touch`, `truncate`, `install`, `ln`, `dd`, `rsync`, `chmod`, `chown`, `chgrp`, `sed -i`, `perl -i`, `curl -o`, `wget -O`). Others pass: `sed w`, `awk` with redirection, `ditto`, `patch`, `git apply`, `git checkout` or `git restore` over the plugin files.
-- **Folder destinations are checked only for `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` and `unzip -d`** (last operand or option value). Other tools, indirect paths and symlink tricks pass; renaming a parent folder is checked only for `mv`. A `cp` or `mv` written on its own, with only plain paths and the short options `-f -i -n -v` (and `-p` for `cp`), is judged by where each file lands, so `cp build/app.js .` and `cp opencode.json copy.json` pass; with anything else on the line (quotes, a variable, another option, a second command) or a `workdir` in the call the strict check stays and may stop a harmless one. The folders and links are read before the command runs; if something changes them in between, the answer may be wrong.
+- **Folder destinations are checked only for `cp`, `mv`, `rsync`, `ln`, `install`, `tar -C` and `unzip -d`** (last operand or option value).
+- With a folder as destination, other tools, indirect paths and symlink tricks pass; renaming a parent folder is checked only for `mv`.
+- A `cp` or `mv` written on its own, with only plain paths and the short options `-f -i -n -v` (and `-p` for `cp`), is judged by where each file lands, so `cp build/app.js .` and `cp opencode.json copy.json` pass; with anything else on the line (quotes, a variable, another option, a second command) or a `workdir` in the call the strict check stays and may stop a harmless one.
+- The folders and links are read before the command runs; if something changes them in between, the answer may be wrong.
 - **Loose cases:** aliases, shell functions that receive the command (`f(){ "$@"; }; f rm x`), the first command after `function f {` or `coproc f {` on the same line (`function f { rm x; }; f`), `git send-pack --force`, `git update-ref -d`, `rm$IFS./x`, other capitals on disks that ignore case, as macOS does by default (`GIT push --force`, `OPENCODE.JSON`), `osascript`, `xcrun`, and `apply_patch` paths containing spaces.
 - **A command that would take too much work to inspect is blocked** with the rule `depth`, for example dozens of nested `find -exec` or many `cd` that shells read in different ways. A permit does not cover this block; split the command instead.
 - **`cd`/`pushd` tracking is linear and approximate.** It follows literal targets in order, also inside `sh -c`; targets that are variables, globs, `cd -` or `popd` make later relative writes blocked. Branches and subshell scoping are not modelled (a `cd` inside `( )` is assumed to persist), and a shell function or script that changes directory is not seen.

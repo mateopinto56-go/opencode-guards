@@ -356,7 +356,8 @@ function resolved(p, cwd) {
   return real;
 }
 const uniq = (list) => [...new Set(list)];
-function parts(arg) { return [arg, ...arg.split(/[=@:,]/).filter(Boolean)]; }
+// also the value glued to a short option (-T.env), and to -T behind others (curl -sT.env); no other bundle, or -Sprocess.env.X would look like .env.X
+function parts(arg) { return [arg, ...(/^-[a-zA-Z0-9]./.test(arg) ? [arg.slice(2), arg.replace(/^-[a-zA-Z0-9]*?T/, "")] : []), ...arg.split(/[=@:,]/)].filter(Boolean); }
 
 class Ctx {
   constructor(cfg, ctx) {
@@ -604,9 +605,9 @@ function checkCmd(w, x, depth) {
     if (sub === "push") {
       // git accepts any unambiguous prefix of a long option (--dele, --mirro, --force-w, --prun)
       const longOpt = (names) => rest.some((a) => { const m = /^--([a-z][a-z-]*)(=.*)?$/.exec(a); return !!m && names.some((n) => n.startsWith(m[1])); });
-      const forced = longOpt(["force", "force-with-lease", "force-if-includes", "mirror", "prune"]) || rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
+      const forced = longOpt(["force", "force-with-lease", "force-if-includes", "mirror", "prune"]) || rest.some((a) => a === "--force" || a === "--force-with-lease" || a.startsWith("--force-with-lease=") || a === "--force-if-includes" || /^-[a-np-zA-Z0-9]*f/.test(a) || a.startsWith("+") || a === "--mirror" || a === "--prune");
       if (forced && x.allow !== "force-push") return hit("force-push", "force push is blocked (any remote, any branch, including --force-with-lease)");
-      const del = longOpt(["delete"]) || rest.includes("--delete") || rest.includes("-d") || rest.some((a) => a.startsWith(":"));
+      const del = longOpt(["delete"]) || rest.includes("--delete") || rest.some((a) => /^-[a-np-zA-Z0-9]*d/.test(a)) || rest.some((a) => a.startsWith(":"));
       if (del && x.allow !== "force-push") return hit("force-push", "deleting remote refs (--delete, :branch) is blocked");
     }
     if (sub === "rm" && c.blockDelete && rest.some((a) => a === "--recursive" || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a))) return hit("delete", "git rm -r is blocked");
