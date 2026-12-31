@@ -3,7 +3,12 @@
 //   node examples/ask.mjs 'rm -rf ~/Documents' 'npm test'
 import { evaluate } from "../src/rules.js";
 
-for (const command of process.argv.slice(2)) {
+const commands = process.argv.slice(2);
+if (!commands.length) {
+  console.error("usage: node examples/ask.mjs 'COMMAND' ['COMMAND' ...]");
+  process.exit(2);
+}
+for (const command of commands) {
   const { block, rule } = evaluate("bash", { command });
   console.log(`${block ? `BLOCKED (${rule}) ` : "allowed"}`.padEnd(24) + command);
 }
